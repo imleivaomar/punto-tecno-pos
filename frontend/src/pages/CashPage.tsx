@@ -1,7 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { CashMovement, CashSession } from '../types';
-import { useAuth } from '../context/AuthContext';
 
 const PAYMENT_LABELS: Record<string, string> = {
   CASH: 'Efectivo',
@@ -15,7 +14,6 @@ const PAYMENT_LABELS: Record<string, string> = {
 };
 
 export default function CashPage() {
-  const { isAdmin } = useAuth();
   const [session, setSession] = useState<CashSession | null | undefined>(undefined);
   const [movements, setMovements] = useState<CashMovement[]>([]);
   const [initialAmount, setInitialAmount] = useState('');
@@ -120,11 +118,9 @@ export default function CashPage() {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-2xl font-bold">Caja abierta</h1>
-        {isAdmin && (
-          <button className="btn-danger ml-auto" onClick={() => setShowClose(true)}>
-            Cerrar caja
-          </button>
-        )}
+        <button className="btn-danger ml-auto" onClick={() => setShowClose(true)}>
+          Cerrar caja
+        </button>
       </div>
 
       <div className="card grid grid-cols-2 gap-3 sm:grid-cols-4">

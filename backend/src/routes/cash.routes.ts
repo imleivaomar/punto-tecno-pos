@@ -92,7 +92,6 @@ const closeSchema = z.object({
 
 router.post(
   '/:id/close',
-  requireRole('ADMIN'),
   asyncHandler(async (req, res) => {
     const session = await prisma.cashSession.findUnique({ where: { id: req.params.id } });
     if (!session) throw new HttpError(404, 'Sesión de caja no encontrada');
