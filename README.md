@@ -5,6 +5,22 @@ extremadamente simple, rápido e intuitivo, con soporte para productos registrad
 registrados, múltiples métodos de pago (incluyendo recargos por tarjeta), control de caja,
 cuentas corrientes de clientes y reportes.
 
+## Demo en producción (Railway)
+
+- **App (frontend)**: https://frontend-production-5623.up.railway.app
+- **API (backend)**: https://backend-production-d334.up.railway.app/api
+
+Usuarios de prueba (contraseña `1234` para todos):
+
+| Usuario     | Rol     |
+|-------------|---------|
+| `jose`      | ADMIN   |
+| `omar`      | CASHIER |
+| `sol`       | CASHIER |
+| `anto`      | CASHIER |
+| `agustina`  | CASHIER |
+| `sara`      | CASHIER |
+
 ## Arquitectura
 
 - **Frontend**: React 18 + TypeScript + Vite + Tailwind CSS (modo oscuro, responsive, táctil)
