@@ -4,14 +4,15 @@ import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 import { prisma } from '../prisma';
 import { asyncHandler } from '../utils/asyncHandler';
-import { authenticate, requireRole } from '../middleware/auth';
+import { authenticate, AuthUser, requireRole } from '../middleware/auth';
+import { branchWhere } from '../utils/branchScope';
 
 const router = Router();
 
 router.use(authenticate, requireRole('ADMIN'));
 
-function parseDateRange(query: Record<string, string>) {
-  const where: any = { status: 'COMPLETED' };
+function parseDateRange(query: Record<string, string>, user: AuthUser) {
+  const where: any = { status: 'COMPLETED', ...branchWhere(user) };
   if (query.dateFrom || query.dateTo) {
     where.date = {};
     if (query.dateFrom) where.date.gte = new Date(query.dateFrom);
@@ -24,7 +25,7 @@ function parseDateRange(query: Record<string, string>) {
 router.get(
   '/sales-by-day',
   asyncHandler(async (req, res) => {
-    const where = parseDateRange(req.query as Record<string, string>);
+    const where = parseDateRange(req.query as Record<string, string>, req.user!);
     const sales = await prisma.sale.findMany({ where, select: { date: true, total: true } });
 
     const grouped = new Map<string, Prisma.Decimal>();
@@ -45,7 +46,7 @@ router.get(
 router.get(
   '/sales-by-month',
   asyncHandler(async (req, res) => {
-    const where = parseDateRange(req.query as Record<string, string>);
+    const where = parseDateRange(req.query as Record<string, string>, req.user!);
     const sales = await prisma.sale.findMany({ where, select: { date: true, total: true } });
 
     const grouped = new Map<string, Prisma.Decimal>();
@@ -66,7 +67,7 @@ router.get(
 router.get(
   '/top-products',
   asyncHandler(async (req, res) => {
-    const where = parseDateRange(req.query as Record<string, string>);
+    const where = parseDateRange(req.query as Record<string, string>, req.user!);
     const sales = await prisma.sale.findMany({ where, include: { items: true } });
 
     const grouped = new Map<string, { description: string; quantity: number; total: Prisma.Decimal; isUnregistered: boolean }>();
@@ -97,7 +98,7 @@ router.get(
 router.get(
   '/payment-methods',
   asyncHandler(async (req, res) => {
-    const where = parseDateRange(req.query as Record<string, string>);
+    const where = parseDateRange(req.query as Record<string, string>, req.user!);
     const sales = await prisma.sale.findMany({ where, select: { paymentMethod: true, cardType: true, total: true } });
 
     const grouped = new Map<string, { count: number; total: Prisma.Decimal }>();
@@ -133,7 +134,7 @@ router.get(
 router.get(
   '/profit',
   asyncHandler(async (req, res) => {
-    const where = parseDateRange(req.query as Record<string, string>);
+    const where = parseDateRange(req.query as Record<string, string>, req.user!);
     const sales = await prisma.sale.findMany({ where, include: { items: { include: { product: true } } } });
 
     let revenue = new Prisma.Decimal(0);
@@ -156,7 +157,7 @@ router.get(
 router.get(
   '/export/sales.xlsx',
   asyncHandler(async (req, res) => {
-    const where = parseDateRange(req.query as Record<string, string>);
+    const where = parseDateRange(req.query as Record<string, string>, req.user!);
     const sales = await prisma.sale.findMany({
       where,
       include: { user: true, customer: true, items: true },
@@ -204,7 +205,7 @@ router.get(
 router.get(
   '/export/sales.pdf',
   asyncHandler(async (req, res) => {
-    const where = parseDateRange(req.query as Record<string, string>);
+    const where = parseDateRange(req.query as Record<string, string>, req.user!);
     const sales = await prisma.sale.findMany({
       where,
       include: { user: true, customer: true },

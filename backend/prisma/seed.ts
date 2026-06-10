@@ -6,6 +6,12 @@ const prisma = new PrismaClient();
 async function main() {
   const defaultPassword = await bcrypt.hash('1234', 10);
 
+  const branchNames = ['Central', 'Paseo Comercial'];
+  const branches: Record<string, { id: string }> = {};
+  for (const name of branchNames) {
+    branches[name] = await prisma.branch.upsert({ where: { name }, update: {}, create: { name } });
+  }
+
   const users = [
     { name: 'Jose', username: 'jose', role: 'ADMIN' as const },
     { name: 'Omar', username: 'omar', role: 'CASHIER' as const },
@@ -73,7 +79,40 @@ async function main() {
   ];
 
   for (const product of products) {
-    await prisma.product.upsert({ where: { code: product.code }, update: {}, create: product as any });
+    const { stock, ...productData } = product;
+    const created = await prisma.product.upsert({ where: { code: product.code }, update: {}, create: productData as any });
+
+    for (const name of branchNames) {
+      await prisma.productStock.upsert({
+        where: { productId_branchId: { productId: created.id, branchId: branches[name].id } },
+        update: {},
+        create: {
+          productId: created.id,
+          branchId: branches[name].id,
+          stock: name === 'Central' ? stock : 0,
+          minStock: 5,
+        },
+      });
+    }
+  }
+
+  // Migración: crea el ProductStock por sucursal para productos que ya existían
+  // con stock/minStock en la tabla products (antes de separar el stock por sucursal).
+  // Es idempotente: si el ProductStock ya existe, no lo modifica.
+  const allProducts = await prisma.product.findMany();
+  for (const product of allProducts as any[]) {
+    for (const name of branchNames) {
+      await prisma.productStock.upsert({
+        where: { productId_branchId: { productId: product.id, branchId: branches[name].id } },
+        update: {},
+        create: {
+          productId: product.id,
+          branchId: branches[name].id,
+          stock: name === 'Central' ? product.stock ?? 0 : 0,
+          minStock: product.minStock ?? 5,
+        },
+      });
+    }
   }
 
   console.log('Seed completado correctamente.');

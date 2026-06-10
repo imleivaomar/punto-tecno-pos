@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { CashMovement, CashSession } from '../types';
+import CurrencyInput from '../components/CurrencyInput';
 
 const PAYMENT_LABELS: Record<string, string> = {
   CASH: 'Efectivo',
@@ -102,7 +103,7 @@ export default function CashPage() {
           <form onSubmit={handleOpen} className="space-y-3">
             <div>
               <label className="label">Monto inicial</label>
-              <input className="input text-xl" type="number" min="0" step="0.01" value={initialAmount} onChange={(e) => setInitialAmount(e.target.value)} autoFocus />
+              <CurrencyInput className="input text-xl" value={initialAmount} onChange={setInitialAmount} autoFocus placeholder="$0" />
             </div>
             {error && <p className="text-sm text-red-500">{error}</p>}
             <button type="submit" className="btn-primary btn-lg w-full">
@@ -157,7 +158,7 @@ export default function CashPage() {
             <option value="INCOME">Ingreso</option>
             <option value="EXPENSE">Egreso</option>
           </select>
-          <input className="input w-32" type="number" min="0" step="0.01" placeholder="Monto" value={movAmount} onChange={(e) => setMovAmount(e.target.value)} />
+          <CurrencyInput className="input w-32" value={movAmount} onChange={setMovAmount} placeholder="Monto" />
           <input className="input flex-1 min-w-[160px]" placeholder="Descripción" value={movDescription} onChange={(e) => setMovDescription(e.target.value)} />
           <button type="submit" className="btn-primary">
             Agregar
@@ -189,7 +190,7 @@ export default function CashPage() {
             <form onSubmit={handleClose} className="space-y-3">
               <div>
                 <label className="label">Monto contado en caja</label>
-                <input className="input text-xl" type="number" min="0" step="0.01" value={finalAmount} onChange={(e) => setFinalAmount(e.target.value)} autoFocus />
+                <CurrencyInput className="input text-xl" value={finalAmount} onChange={setFinalAmount} autoFocus placeholder="$0" />
               </div>
               {error && <p className="text-sm text-red-500">{error}</p>}
               <div className="flex gap-3">

@@ -4,7 +4,7 @@ import { AuthUser } from '../types';
 
 interface AuthContextValue {
   user: AuthUser | null;
-  login: (username: string, password: string) => Promise<void>;
+  login: (branchId: string, username: string, password: string) => Promise<void>;
   logout: () => void;
   isAdmin: boolean;
 }
@@ -17,8 +17,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return stored ? JSON.parse(stored) : null;
   });
 
-  async function login(username: string, password: string) {
-    const { data } = await api.post('/auth/login', { username, password });
+  async function login(branchId: string, username: string, password: string) {
+    const { data } = await api.post('/auth/login', { branchId, username, password });
     localStorage.setItem('token', data.token);
     localStorage.setItem('user', JSON.stringify(data.user));
     setUser(data.user);

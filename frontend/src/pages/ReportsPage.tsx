@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 
 const PAYMENT_LABELS: Record<string, string> = {
   CASH: 'Efectivo',
@@ -13,6 +14,7 @@ const PAYMENT_LABELS: Record<string, string> = {
 };
 
 export default function ReportsPage() {
+  const { isAdmin } = useAuth();
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [salesByDay, setSalesByDay] = useState<any[]>([]);
@@ -44,6 +46,12 @@ export default function ReportsPage() {
     if (dateFrom) params.set('dateFrom', dateFrom);
     if (dateTo) params.set('dateTo', dateTo);
     return params.toString();
+  }
+
+  async function deleteDay(date: string) {
+    if (!confirm(`¿Eliminar todas las ventas del día ${date}? Esta acción no se puede deshacer.`)) return;
+    await api.delete('/sales/by-date', { params: { date } });
+    load();
   }
 
   return (
@@ -84,6 +92,15 @@ export default function ReportsPage() {
               { key: 'date', label: 'Fecha' },
               { key: 'total', label: 'Total', format: (v) => `$${Number(v).toFixed(2)}` },
             ]}
+            actions={
+              isAdmin
+                ? (row) => (
+                    <button className="btn-danger px-2 py-1 text-xs" onClick={() => deleteDay(row.date)}>
+                      🗑 Borrar
+                    </button>
+                  )
+                : undefined
+            }
           />
         </div>
 
@@ -147,7 +164,15 @@ function Stat({ label, value, highlight }: { label: string; value: string; highl
   );
 }
 
-function Table({ rows, columns }: { rows: any[]; columns: { key: string; label: string; format?: (v: any) => string }[] }) {
+function Table({
+  rows,
+  columns,
+  actions,
+}: {
+  rows: any[];
+  columns: { key: string; label: string; format?: (v: any) => string }[];
+  actions?: (row: any) => ReactNode;
+}) {
   if (rows.length === 0) return <p className="text-gray-500">Sin datos</p>;
   return (
     <div className="max-h-72 overflow-y-auto">
@@ -159,6 +184,7 @@ function Table({ rows, columns }: { rows: any[]; columns: { key: string; label: 
                 {c.label}
               </th>
             ))}
+            {actions && <th className="p-1"></th>}
           </tr>
         </thead>
         <tbody>
@@ -169,6 +195,7 @@ function Table({ rows, columns }: { rows: any[]; columns: { key: string; label: 
                   {c.format ? c.format(row[c.key]) : row[c.key]}
                 </td>
               ))}
+              {actions && <td className="p-1 text-right">{actions(row)}</td>}
             </tr>
           ))}
         </tbody>

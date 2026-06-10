@@ -6,6 +6,8 @@ export interface AuthUser {
   username: string;
   name: string;
   role: 'ADMIN' | 'CASHIER';
+  branchId: string;
+  branchName: string;
 }
 
 declare global {

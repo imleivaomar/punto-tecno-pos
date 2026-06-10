@@ -5,17 +5,18 @@ import { prisma } from '../prisma';
 import { asyncHandler } from '../utils/asyncHandler';
 import { authenticate, requireRole } from '../middleware/auth';
 import { HttpError } from '../middleware/errorHandler';
+import { branchWhere } from '../utils/branchScope';
 
 const router = Router();
 
 router.use(authenticate);
 
-// Obtiene la sesión de caja actualmente abierta (si existe)
+// Obtiene la sesión de caja actualmente abierta (si existe) para la sucursal actual
 router.get(
   '/current',
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
     const session = await prisma.cashSession.findFirst({
-      where: { status: 'OPEN' },
+      where: { status: 'OPEN', ...branchWhere(req.user!) },
       include: { openedBy: { select: { id: true, name: true } } },
       orderBy: { openedAt: 'desc' },
     });
@@ -28,13 +29,13 @@ const openSchema = z.object({ initialAmount: z.number().nonnegative() });
 router.post(
   '/open',
   asyncHandler(async (req, res) => {
-    const existing = await prisma.cashSession.findFirst({ where: { status: 'OPEN' } });
+    const existing = await prisma.cashSession.findFirst({ where: { status: 'OPEN', ...branchWhere(req.user!) } });
     if (existing) throw new HttpError(400, 'Ya existe una caja abierta');
 
     const { initialAmount } = openSchema.parse(req.body);
 
     const session = await prisma.cashSession.create({
-      data: { initialAmount, openedById: req.user!.id },
+      data: { initialAmount, openedById: req.user!.id, branchId: req.user!.branchId },
     });
 
     res.status(201).json(session);
@@ -125,8 +126,9 @@ router.post(
 router.get(
   '/history',
   requireRole('ADMIN'),
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
     const sessions = await prisma.cashSession.findMany({
+      where: branchWhere(req.user!),
       include: { openedBy: { select: { id: true, name: true } } },
       orderBy: { openedAt: 'desc' },
       take: 100,

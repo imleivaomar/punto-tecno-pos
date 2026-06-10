@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import { CardType, Customer, PaymentMethod } from '../../types';
 import { CARD_TYPE_LABELS, getCardSurchargePercent, INSTALLMENT_OPTIONS } from '../../utils/cardSurcharge';
+import CurrencyInput from '../CurrencyInput';
 
 export interface PaymentResult {
   paymentMethod: PaymentMethod;
@@ -158,15 +159,12 @@ export default function PaymentModal({ total, onClose, onConfirm }: Props) {
         {method === 'CASH' && (
           <div className="mb-4">
             <label className="label">Monto recibido</label>
-            <input
+            <CurrencyInput
               className="input text-xl"
-              type="number"
-              min="0"
-              step="0.01"
               value={amountReceived}
-              onChange={(e) => setAmountReceived(e.target.value)}
+              onChange={setAmountReceived}
               autoFocus
-              placeholder="$0.00"
+              placeholder="$0"
             />
             {received > 0 && (
               <p className="mt-2 text-lg">

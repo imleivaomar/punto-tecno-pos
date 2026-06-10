@@ -30,6 +30,7 @@ export default function Layout() {
             <p className="text-sm text-gray-500 dark:text-gray-400">
               {user?.name} · {user?.role === 'ADMIN' ? 'Administrador' : 'Cajero'}
             </p>
+            <p className="text-xs text-gray-400 dark:text-gray-500">📍 {user?.branchName}</p>
           </div>
         </div>
 

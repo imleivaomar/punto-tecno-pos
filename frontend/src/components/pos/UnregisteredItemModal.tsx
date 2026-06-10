@@ -1,4 +1,5 @@
 import { FormEvent, useState } from 'react';
+import CurrencyInput from '../CurrencyInput';
 
 interface Props {
   onClose: () => void;
@@ -31,7 +32,7 @@ export default function UnregisteredItemModal({ onClose, onAdd }: Props) {
               autoFocus
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Ej: Reparación pantalla"
+              placeholder="Ej: Templado Reforzado"
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -48,15 +49,7 @@ export default function UnregisteredItemModal({ onClose, onAdd }: Props) {
             </div>
             <div>
               <label className="label">Precio unitario</label>
-              <input
-                className="input"
-                type="number"
-                min="0"
-                step="0.01"
-                value={unitPrice}
-                onChange={(e) => setUnitPrice(e.target.value)}
-                placeholder="$0.00"
-              />
+              <CurrencyInput className="input" value={unitPrice} onChange={setUnitPrice} placeholder="$0" />
             </div>
           </div>
 

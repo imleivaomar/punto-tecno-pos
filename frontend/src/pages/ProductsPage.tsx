@@ -1,6 +1,7 @@
 import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { api } from '../api/client';
-import { Category, Product } from '../types';
+import { Branch, Category, Product } from '../types';
+import CurrencyInput from '../components/CurrencyInput';
 
 const emptyForm = {
   id: '',
@@ -10,14 +11,14 @@ const emptyForm = {
   categoryId: '',
   costPrice: '',
   salePrice: '',
-  stock: '',
-  minStock: '5',
   imageUrl: '',
+  stocks: {} as Record<string, { stock: string; minStock: string }>,
 };
 
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [branches, setBranches] = useState<Branch[]>([]);
   const [lowStock, setLowStock] = useState<Product[]>([]);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
@@ -39,12 +40,17 @@ export default function ProductsPage() {
     api.get('/categories').then((res) => setCategories(res.data));
   }
 
+  function loadBranches() {
+    api.get('/branches').then((res) => setBranches(res.data));
+  }
+
   function loadLowStock() {
     api.get('/products/low-stock').then((res) => setLowStock(res.data));
   }
 
   useEffect(() => {
     loadCategories();
+    loadBranches();
     loadLowStock();
   }, []);
 
@@ -53,13 +59,24 @@ export default function ProductsPage() {
     return () => clearTimeout(timeout);
   }, [search, categoryFilter]);
 
+  function emptyStocks() {
+    const stocks: Record<string, { stock: string; minStock: string }> = {};
+    for (const b of branches) stocks[b.id] = { stock: '0', minStock: '5' };
+    return stocks;
+  }
+
   function openNew() {
-    setForm(emptyForm);
+    setForm({ ...emptyForm, stocks: emptyStocks() });
     setShowForm(true);
     setError('');
   }
 
   function openEdit(p: Product) {
+    const stocks: Record<string, { stock: string; minStock: string }> = {};
+    for (const b of branches) {
+      const existing = p.stocks?.find((s) => s.branchId === b.id);
+      stocks[b.id] = { stock: String(existing?.stock ?? 0), minStock: String(existing?.minStock ?? 5) };
+    }
     setForm({
       id: p.id,
       code: p.code,
@@ -68,9 +85,8 @@ export default function ProductsPage() {
       categoryId: p.categoryId || '',
       costPrice: String(p.costPrice),
       salePrice: String(p.salePrice),
-      stock: String(p.stock),
-      minStock: String(p.minStock ?? 5),
       imageUrl: p.imageUrl || '',
+      stocks,
     });
     setShowForm(true);
     setError('');
@@ -96,9 +112,12 @@ export default function ProductsPage() {
       categoryId: form.categoryId || null,
       costPrice: parseFloat(form.costPrice) || 0,
       salePrice: parseFloat(form.salePrice) || 0,
-      stock: parseInt(form.stock, 10) || 0,
-      minStock: parseInt(form.minStock, 10) || 0,
       imageUrl: form.imageUrl || null,
+      stocks: Object.entries(form.stocks).map(([branchId, s]) => ({
+        branchId,
+        stock: parseInt(s.stock, 10) || 0,
+        minStock: parseInt(s.minStock, 10) || 0,
+      })),
     };
 
     try {
@@ -313,60 +332,83 @@ export default function ProductsPage() {
                   ))}
                 </select>
               </div>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="label">Precio compra</label>
-                  <input
+                  <CurrencyInput
                     className="input"
-                    type="number"
-                    step="0.01"
-                    min="0"
                     value={form.costPrice}
-                    onChange={(e) => setForm({ ...form, costPrice: e.target.value })}
+                    onChange={(v) => setForm({ ...form, costPrice: v })}
+                    placeholder="$0"
                     required
                   />
                 </div>
                 <div>
                   <label className="label">Precio venta</label>
-                  <input
+                  <CurrencyInput
                     className="input"
-                    type="number"
-                    step="0.01"
-                    min="0"
                     value={form.salePrice}
-                    onChange={(e) => setForm({ ...form, salePrice: e.target.value })}
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="label">Stock</label>
-                  <input
-                    className="input"
-                    type="number"
-                    step="1"
-                    min="0"
-                    value={form.stock}
-                    onChange={(e) => setForm({ ...form, stock: e.target.value })}
+                    onChange={(v) => setForm({ ...form, salePrice: v })}
+                    placeholder="$0"
                     required
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="label">Stock mínimo (alerta)</label>
-                  <input
-                    className="input"
-                    type="number"
-                    step="1"
-                    min="0"
-                    value={form.minStock}
-                    onChange={(e) => setForm({ ...form, minStock: e.target.value })}
-                  />
+
+              <div>
+                <label className="label">Stock por sucursal</label>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {branches.map((b) => (
+                    <div key={b.id} className="rounded-lg border border-gray-200 p-2 dark:border-gray-700">
+                      <p className="mb-2 text-sm font-semibold">📍 {b.name}</p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="label">Stock</label>
+                          <input
+                            className="input"
+                            type="number"
+                            step="1"
+                            min="0"
+                            value={form.stocks[b.id]?.stock ?? '0'}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                stocks: {
+                                  ...form.stocks,
+                                  [b.id]: { ...(form.stocks[b.id] ?? { stock: '0', minStock: '5' }), stock: e.target.value },
+                                },
+                              })
+                            }
+                          />
+                        </div>
+                        <div>
+                          <label className="label">Stock mínimo</label>
+                          <input
+                            className="input"
+                            type="number"
+                            step="1"
+                            min="0"
+                            value={form.stocks[b.id]?.minStock ?? '5'}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                stocks: {
+                                  ...form.stocks,
+                                  [b.id]: { ...(form.stocks[b.id] ?? { stock: '0', minStock: '5' }), minStock: e.target.value },
+                                },
+                              })
+                            }
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-                <div>
-                  <label className="label">Foto</label>
-                  <input className="input" type="file" accept="image/*" onChange={handleImageChange} />
-                </div>
+              </div>
+
+              <div>
+                <label className="label">Foto</label>
+                <input className="input" type="file" accept="image/*" onChange={handleImageChange} />
               </div>
               {form.imageUrl && (
                 <div className="flex items-center gap-3">
@@ -421,6 +463,8 @@ export default function ProductsPage() {
               <code className="text-xs">código, nombre, marca, categoría, precio compra, precio venta, stock, stock mínimo</code>
               <br />
               Marca, categoría y stock mínimo son opcionales. Si el código ya existe, se actualiza el producto.
+              <br />
+              El stock cargado corresponde a la sucursal en la que estás trabajando ahora.
             </p>
             <form onSubmit={handleImport} className="space-y-3">
               <textarea

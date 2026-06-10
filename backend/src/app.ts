@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import authRoutes from './routes/auth.routes';
+import branchesRoutes from './routes/branches.routes';
 import usersRoutes from './routes/users.routes';
 import categoriesRoutes from './routes/categories.routes';
 import productsRoutes from './routes/products.routes';
@@ -18,6 +19,7 @@ app.use(express.json({ limit: '8mb' }));
 app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 
 app.use('/api/auth', authRoutes);
+app.use('/api/branches', branchesRoutes);
 app.use('/api/users', usersRoutes);
 app.use('/api/categories', categoriesRoutes);
 app.use('/api/products', productsRoutes);

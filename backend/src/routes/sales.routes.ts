@@ -6,6 +6,7 @@ import { asyncHandler } from '../utils/asyncHandler';
 import { authenticate, requireRole } from '../middleware/auth';
 import { HttpError } from '../middleware/errorHandler';
 import { getCardSurchargePercent } from '../utils/cardSurcharge';
+import { branchWhere } from '../utils/branchScope';
 
 const router = Router();
 
@@ -40,7 +41,7 @@ router.get(
       string
     >;
 
-    const where: any = {};
+    const where: any = { ...branchWhere(req.user!) };
 
     // Cajeros solo ven las ventas del día actual y propias
     if (req.user!.role === 'CASHIER') {
@@ -143,10 +144,11 @@ router.post(
       changeGiven = received.minus(total);
     }
 
-    // Validar stock de productos registrados
+    // Validar stock de productos registrados (en la sucursal actual)
+    const branchId = req.user!.branchId;
     const productIds = data.items.filter((i) => !i.isUnregistered && i.productId).map((i) => i.productId as string);
     const products = productIds.length
-      ? await prisma.product.findMany({ where: { id: { in: productIds } } })
+      ? await prisma.product.findMany({ where: { id: { in: productIds } }, include: { stocks: { where: { branchId } } } })
       : [];
     const productMap = new Map(products.map((p) => [p.id, p]));
 
@@ -154,8 +156,9 @@ router.post(
       if (!item.isUnregistered && item.productId) {
         const product = productMap.get(item.productId);
         if (!product) throw new HttpError(404, `Producto no encontrado: ${item.description}`);
-        if (product.stock < item.quantity) {
-          throw new HttpError(400, `Stock insuficiente para "${product.name}" (disponible: ${product.stock})`);
+        const stock = product.stocks[0]?.stock ?? 0;
+        if (stock < item.quantity) {
+          throw new HttpError(400, `Stock insuficiente para "${product.name}" (disponible: ${stock})`);
         }
       }
     }
@@ -176,6 +179,7 @@ router.post(
           amountReceived: data.amountReceived ?? null,
           changeGiven,
           cashSessionId: data.cashSessionId || null,
+          branchId,
           items: {
             create: data.items.map((item) => ({
               productId: item.isUnregistered ? null : item.productId || null,
@@ -190,11 +194,11 @@ router.post(
         include: { items: true },
       });
 
-      // Descontar stock
+      // Descontar stock de la sucursal actual
       for (const item of data.items) {
         if (!item.isUnregistered && item.productId) {
-          await tx.product.update({
-            where: { id: item.productId },
+          await tx.productStock.update({
+            where: { productId_branchId: { productId: item.productId, branchId } },
             data: { stock: { decrement: item.quantity } },
           });
         }
@@ -235,12 +239,18 @@ router.post(
     if (!sale) throw new HttpError(404, 'Venta no encontrada');
     if (sale.status === 'CANCELLED') throw new HttpError(400, 'La venta ya está cancelada');
 
+    const branchId = sale.branchId || req.user!.branchId;
+
     await prisma.$transaction(async (tx) => {
       await tx.sale.update({ where: { id: sale.id }, data: { status: 'CANCELLED' } });
 
       for (const item of sale.items) {
         if (!item.isUnregistered && item.productId) {
-          await tx.product.update({ where: { id: item.productId }, data: { stock: { increment: item.quantity } } });
+          await tx.productStock.upsert({
+            where: { productId_branchId: { productId: item.productId, branchId } },
+            update: { stock: { increment: item.quantity } },
+            create: { productId: item.productId, branchId, stock: item.quantity, minStock: 5 },
+          });
         }
       }
 
@@ -264,6 +274,31 @@ router.post(
     });
 
     res.json({ success: true });
+  })
+);
+
+// Elimina todas las ventas de un día (y sus items) para la sucursal actual
+router.delete(
+  '/by-date',
+  requireRole('ADMIN'),
+  asyncHandler(async (req, res) => {
+    const { date } = req.query as Record<string, string>;
+    if (!date) throw new HttpError(400, 'Debe indicar la fecha (YYYY-MM-DD)');
+
+    const start = new Date(date);
+    if (isNaN(start.getTime())) throw new HttpError(400, 'Fecha inválida');
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+
+    const result = await prisma.sale.deleteMany({
+      where: {
+        ...branchWhere(req.user!),
+        date: { gte: start, lt: end },
+      },
+    });
+
+    res.json({ deleted: result.count });
   })
 );
 

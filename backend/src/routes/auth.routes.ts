@@ -12,7 +12,17 @@ const router = Router();
 const loginSchema = z.object({
   username: z.string().min(1),
   password: z.string().min(1),
+  branchId: z.string().min(1),
 });
+
+// Lista pública de sucursales para la pantalla de selección de sucursal en el login.
+router.get(
+  '/branches',
+  asyncHandler(async (_req, res) => {
+    const branches = await prisma.branch.findMany({ orderBy: { name: 'asc' } });
+    res.json(branches);
+  })
+);
 
 // Lista pública de usuarios activos para la pantalla de selección de usuario en el login.
 router.get(
@@ -30,7 +40,12 @@ router.get(
 router.post(
   '/login',
   asyncHandler(async (req, res) => {
-    const { username, password } = loginSchema.parse(req.body);
+    const { username, password, branchId } = loginSchema.parse(req.body);
+
+    const branch = await prisma.branch.findUnique({ where: { id: branchId } });
+    if (!branch) {
+      throw new HttpError(400, 'Sucursal no válida');
+    }
 
     const user = await prisma.user.findUnique({ where: { username } });
     if (!user || !user.active) {
@@ -47,6 +62,8 @@ router.post(
       username: user.username,
       name: user.name,
       role: user.role,
+      branchId: branch.id,
+      branchName: branch.name,
     };
 
     const token = jwt.sign(payload, process.env.JWT_SECRET as string, {

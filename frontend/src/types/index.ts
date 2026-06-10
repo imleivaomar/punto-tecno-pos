@@ -5,11 +5,27 @@ export interface AuthUser {
   username: string;
   name: string;
   role: Role;
+  branchId: string;
+  branchName: string;
+}
+
+export interface Branch {
+  id: string;
+  name: string;
 }
 
 export interface Category {
   id: string;
   name: string;
+}
+
+export interface ProductStock {
+  id: string;
+  productId: string;
+  branchId: string;
+  branch?: Branch;
+  stock: number;
+  minStock: number;
 }
 
 export interface Product {
@@ -21,6 +37,7 @@ export interface Product {
   salePrice: number;
   stock: number;
   minStock: number;
+  stocks?: ProductStock[];
   imageUrl?: string | null;
   active: boolean;
   categoryId?: string | null;

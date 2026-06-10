@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { CartItem, Product } from '../types';
 import UnregisteredItemModal from '../components/pos/UnregisteredItemModal';
@@ -115,7 +116,12 @@ export default function POSPage() {
     <div className="grid h-full grid-cols-1 gap-3 lg:grid-cols-[1fr_1.4fr_1fr]">
       {/* Buscador */}
       <div className="card flex flex-col">
-        <h2 className="mb-2 text-lg font-bold">Buscar producto</h2>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h2 className="text-lg font-bold">Buscar producto</h2>
+          <Link to="/cash" className="btn-secondary px-3 py-1 text-sm">
+            💰 {cashSessionId ? 'Ir a caja' : 'Abrir caja'}
+          </Link>
+        </div>
         <input
           className="input mb-2 text-lg"
           placeholder="Código, nombre o marca..."
