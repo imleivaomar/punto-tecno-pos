@@ -1,0 +1,55 @@
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { z } from 'zod';
+import { prisma } from '../prisma';
+import { asyncHandler } from '../utils/asyncHandler';
+import { authenticate } from '../middleware/auth';
+import { HttpError } from '../middleware/errorHandler';
+
+const router = Router();
+
+const loginSchema = z.object({
+  username: z.string().min(1),
+  password: z.string().min(1),
+});
+
+router.post(
+  '/login',
+  asyncHandler(async (req, res) => {
+    const { username, password } = loginSchema.parse(req.body);
+
+    const user = await prisma.user.findUnique({ where: { username } });
+    if (!user || !user.active) {
+      throw new HttpError(401, 'Usuario o contraseña incorrectos');
+    }
+
+    const valid = await bcrypt.compare(password, user.password);
+    if (!valid) {
+      throw new HttpError(401, 'Usuario o contraseña incorrectos');
+    }
+
+    const payload = {
+      id: user.id,
+      username: user.username,
+      name: user.name,
+      role: user.role,
+    };
+
+    const token = jwt.sign(payload, process.env.JWT_SECRET as string, {
+      expiresIn: process.env.JWT_EXPIRES_IN || '12h',
+    } as jwt.SignOptions);
+
+    res.json({ token, user: payload });
+  })
+);
+
+router.get(
+  '/me',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    res.json({ user: req.user });
+  })
+);
+
+export default router;

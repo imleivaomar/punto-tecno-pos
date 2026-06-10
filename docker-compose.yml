@@ -1,0 +1,47 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: punto_tecno_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: punto_tecno
+      POSTGRES_PASSWORD: punto_tecno
+      POSTGRES_DB: punto_tecno_pos
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    ports:
+      - '5432:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U punto_tecno']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: ./backend
+    container_name: punto_tecno_backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://punto_tecno:punto_tecno@db:5432/punto_tecno_pos?schema=public
+      JWT_SECRET: cambia_este_secreto_por_uno_seguro
+      JWT_EXPIRES_IN: 12h
+      PORT: 4000
+    ports:
+      - '4000:4000'
+
+  frontend:
+    build: ./frontend
+    container_name: punto_tecno_frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - '8080:80'
+
+volumes:
+  db_data:

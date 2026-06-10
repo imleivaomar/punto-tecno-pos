@@ -1,0 +1,260 @@
+import { useEffect, useState } from 'react';
+import { api } from '../api/client';
+import { CartItem, Product } from '../types';
+import UnregisteredItemModal from '../components/pos/UnregisteredItemModal';
+import PaymentModal, { PaymentResult } from '../components/pos/PaymentModal';
+
+export default function POSPage() {
+  const [search, setSearch] = useState('');
+  const [results, setResults] = useState<Product[]>([]);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [discount, setDiscount] = useState('0');
+  const [observations, setObservations] = useState('');
+  const [showUnregistered, setShowUnregistered] = useState(false);
+  const [showPayment, setShowPayment] = useState(false);
+  const [cashSessionId, setCashSessionId] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState('');
+
+  useEffect(() => {
+    api.get('/cash/current').then((res) => setCashSessionId(res.data?.id || null));
+  }, []);
+
+  useEffect(() => {
+    if (!search.trim()) {
+      setResults([]);
+      return;
+    }
+    const timeout = setTimeout(() => {
+      api.get('/products', { params: { search, pageSize: 20 } }).then((res) => setResults(res.data.products));
+    }, 250);
+    return () => clearTimeout(timeout);
+  }, [search]);
+
+  function addProduct(product: Product) {
+    setCart((prev) => {
+      const existing = prev.find((i) => i.productId === product.id);
+      if (existing) {
+        return prev.map((i) => (i.productId === product.id ? { ...i, quantity: i.quantity + 1 } : i));
+      }
+      return [
+        ...prev,
+        {
+          key: product.id,
+          productId: product.id,
+          description: product.name,
+          quantity: 1,
+          unitPrice: Number(product.salePrice),
+          isUnregistered: false,
+          stock: product.stock,
+        },
+      ];
+    });
+    setSearch('');
+    setResults([]);
+  }
+
+  function addUnregistered(data: { description: string; quantity: number; unitPrice: number }) {
+    setCart((prev) => [
+      ...prev,
+      {
+        key: `unreg-${Date.now()}`,
+        productId: null,
+        description: data.description,
+        quantity: data.quantity,
+        unitPrice: data.unitPrice,
+        isUnregistered: true,
+      },
+    ]);
+  }
+
+  function updateQuantity(key: string, quantity: number) {
+    if (quantity <= 0) return removeItem(key);
+    setCart((prev) => prev.map((i) => (i.key === key ? { ...i, quantity } : i)));
+  }
+
+  function removeItem(key: string) {
+    setCart((prev) => prev.filter((i) => i.key !== key));
+  }
+
+  function clearCart() {
+    setCart([]);
+    setDiscount('0');
+    setObservations('');
+  }
+
+  const subtotal = cart.reduce((acc, i) => acc + i.quantity * i.unitPrice, 0);
+  const discountValue = parseFloat(discount) || 0;
+  const total = Math.max(subtotal - discountValue, 0);
+
+  async function handleConfirmPayment(payment: PaymentResult) {
+    const { data } = await api.post('/sales', {
+      customerId: payment.customerId,
+      items: cart.map((i) => ({
+        productId: i.productId,
+        description: i.description,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+        isUnregistered: i.isUnregistered,
+      })),
+      discount: discountValue,
+      observations: observations || null,
+      paymentMethod: payment.paymentMethod,
+      cardType: payment.cardType,
+      installments: payment.installments,
+      amountReceived: payment.amountReceived,
+      cashSessionId,
+    });
+
+    setShowPayment(false);
+    clearCart();
+    setSuccessMsg(`Venta registrada correctamente. Total: $${Number(data.total).toFixed(2)}`);
+    setTimeout(() => setSuccessMsg(''), 4000);
+  }
+
+  return (
+    <div className="grid h-full grid-cols-1 gap-3 lg:grid-cols-[1fr_1.4fr_1fr]">
+      {/* Buscador */}
+      <div className="card flex flex-col">
+        <h2 className="mb-2 text-lg font-bold">Buscar producto</h2>
+        <input
+          className="input mb-2 text-lg"
+          placeholder="Código, nombre o marca..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          autoFocus
+        />
+        <div className="flex-1 space-y-2 overflow-y-auto">
+          {results.map((p) => (
+            <button
+              key={p.id}
+              className="flex w-full flex-col rounded-lg border border-gray-200 p-3 text-left hover:bg-brand-50 dark:border-gray-700 dark:hover:bg-gray-700"
+              onClick={() => addProduct(p)}
+              disabled={p.stock <= 0}
+            >
+              <span className="font-semibold">{p.name}</span>
+              <span className="text-sm text-gray-500">
+                Cód: {p.code} {p.brand ? `· ${p.brand}` : ''} · Stock: {p.stock}
+              </span>
+              <span className="text-lg font-bold text-brand-600">${Number(p.salePrice).toFixed(2)}</span>
+              {p.stock <= 0 && <span className="text-sm text-red-500">Sin stock</span>}
+            </button>
+          ))}
+          {search && results.length === 0 && <p className="text-gray-500">Sin resultados</p>}
+        </div>
+
+        <button className="btn-secondary mt-3 btn-lg" onClick={() => setShowUnregistered(true)}>
+          ➕ Producto sin registrar
+        </button>
+      </div>
+
+      {/* Carrito */}
+      <div className="card flex flex-col">
+        <h2 className="mb-2 text-lg font-bold">Ticket</h2>
+        {!cashSessionId && (
+          <div className="mb-2 rounded-lg bg-yellow-100 p-2 text-sm text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200">
+            ⚠ No hay una caja abierta. Las ventas no quedarán asociadas a una sesión de caja.
+          </div>
+        )}
+        <div className="flex-1 overflow-y-auto">
+          {cart.length === 0 && <p className="text-gray-500">No hay productos agregados</p>}
+          <div className="space-y-2">
+            {cart.map((item) => (
+              <div
+                key={item.key}
+                className="flex items-center gap-2 rounded-lg border border-gray-200 p-2 dark:border-gray-700"
+              >
+                <div className="flex-1">
+                  <p className="font-medium">
+                    {item.description} {item.isUnregistered && <span className="text-xs text-orange-500">(sin registrar)</span>}
+                  </p>
+                  <p className="text-sm text-gray-500">
+                    ${item.unitPrice.toFixed(2)} c/u · Subtotal: ${(item.unitPrice * item.quantity).toFixed(2)}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button className="btn-secondary px-3 py-1" onClick={() => updateQuantity(item.key, item.quantity - 1)}>
+                    -
+                  </button>
+                  <span className="w-8 text-center text-lg font-bold">{item.quantity}</span>
+                  <button className="btn-secondary px-3 py-1" onClick={() => updateQuantity(item.key, item.quantity + 1)}>
+                    +
+                  </button>
+                </div>
+                <button className="btn-danger px-3 py-1" onClick={() => removeItem(item.key)}>
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-3">
+          <label className="label">Observaciones</label>
+          <input
+            className="input"
+            value={observations}
+            onChange={(e) => setObservations(e.target.value)}
+            placeholder="Opcional"
+          />
+        </div>
+      </div>
+
+      {/* Resumen */}
+      <div className="card flex flex-col">
+        <h2 className="mb-2 text-lg font-bold">Resumen</h2>
+
+        {successMsg && (
+          <div className="mb-3 rounded-lg bg-green-100 p-2 text-sm text-green-800 dark:bg-green-900 dark:text-green-200">
+            {successMsg}
+          </div>
+        )}
+
+        <div className="space-y-2">
+          <div className="flex justify-between text-lg">
+            <span>Subtotal</span>
+            <span>${subtotal.toFixed(2)}</span>
+          </div>
+          <div>
+            <label className="label">Descuento</label>
+            <input
+              className="input"
+              type="number"
+              min="0"
+              step="0.01"
+              value={discount}
+              onChange={(e) => setDiscount(e.target.value)}
+            />
+          </div>
+          <div className="flex justify-between border-t border-gray-200 pt-2 text-2xl font-bold dark:border-gray-700">
+            <span>Total</span>
+            <span>${total.toFixed(2)}</span>
+          </div>
+        </div>
+
+        <div className="mt-auto flex flex-col gap-3 pt-4">
+          <button
+            className="btn-success btn-lg"
+            disabled={cart.length === 0}
+            onClick={() => setShowPayment(true)}
+          >
+            💰 Cobrar
+          </button>
+          <button className="btn-secondary btn-lg" onClick={clearCart} disabled={cart.length === 0}>
+            🗑 Limpiar carrito
+          </button>
+          <button className="btn-danger btn-lg" onClick={clearCart} disabled={cart.length === 0}>
+            ✕ Cancelar venta
+          </button>
+        </div>
+      </div>
+
+      {showUnregistered && (
+        <UnregisteredItemModal onClose={() => setShowUnregistered(false)} onAdd={addUnregistered} />
+      )}
+
+      {showPayment && (
+        <PaymentModal total={total} onClose={() => setShowPayment(false)} onConfirm={handleConfirmPayment} />
+      )}
+    </div>
+  );
+}
