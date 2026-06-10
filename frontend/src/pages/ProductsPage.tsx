@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { Category, Product } from '../types';
 
@@ -11,11 +11,14 @@ const emptyForm = {
   costPrice: '',
   salePrice: '',
   stock: '',
+  minStock: '5',
+  imageUrl: '',
 };
 
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [lowStock, setLowStock] = useState<Product[]>([]);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [form, setForm] = useState(emptyForm);
@@ -23,6 +26,10 @@ export default function ProductsPage() {
   const [error, setError] = useState('');
   const [newCategory, setNewCategory] = useState('');
   const [showCategoryForm, setShowCategoryForm] = useState(false);
+  const [showImportForm, setShowImportForm] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importResult, setImportResult] = useState<any>(null);
+  const [importError, setImportError] = useState('');
 
   function loadProducts() {
     api.get('/products', { params: { search, category: categoryFilter, pageSize: 100 } }).then((res) => setProducts(res.data.products));
@@ -32,8 +39,13 @@ export default function ProductsPage() {
     api.get('/categories').then((res) => setCategories(res.data));
   }
 
+  function loadLowStock() {
+    api.get('/products/low-stock').then((res) => setLowStock(res.data));
+  }
+
   useEffect(() => {
     loadCategories();
+    loadLowStock();
   }, []);
 
   useEffect(() => {
@@ -57,9 +69,21 @@ export default function ProductsPage() {
       costPrice: String(p.costPrice),
       salePrice: String(p.salePrice),
       stock: String(p.stock),
+      minStock: String(p.minStock ?? 5),
+      imageUrl: p.imageUrl || '',
     });
     setShowForm(true);
     setError('');
+  }
+
+  function handleImageChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      setForm((f) => ({ ...f, imageUrl: reader.result as string }));
+    };
+    reader.readAsDataURL(file);
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -73,6 +97,8 @@ export default function ProductsPage() {
       costPrice: parseFloat(form.costPrice) || 0,
       salePrice: parseFloat(form.salePrice) || 0,
       stock: parseInt(form.stock, 10) || 0,
+      minStock: parseInt(form.minStock, 10) || 0,
+      imageUrl: form.imageUrl || null,
     };
 
     try {
@@ -83,6 +109,7 @@ export default function ProductsPage() {
       }
       setShowForm(false);
       loadProducts();
+      loadLowStock();
     } catch (err: any) {
       setError(err.response?.data?.error || 'Error al guardar el producto');
     }
@@ -92,6 +119,7 @@ export default function ProductsPage() {
     if (!confirm('¿Eliminar este producto?')) return;
     await api.delete(`/products/${id}`);
     loadProducts();
+    loadLowStock();
   }
 
   async function handleAddCategory(e: FormEvent) {
@@ -103,6 +131,45 @@ export default function ProductsPage() {
     loadCategories();
   }
 
+  async function handleImport(e: FormEvent) {
+    e.preventDefault();
+    setImportError('');
+    setImportResult(null);
+
+    const lines = importText
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+
+    if (lines.length === 0) {
+      setImportError('No hay productos para importar');
+      return;
+    }
+
+    try {
+      const items = lines.map((line) => {
+        const [code, name, brand, categoryName, costPrice, salePrice, stock, minStock] = line.split(',').map((v) => v.trim());
+        return {
+          code,
+          name,
+          brand: brand || null,
+          categoryName: categoryName || null,
+          costPrice: parseFloat(costPrice) || 0,
+          salePrice: parseFloat(salePrice) || 0,
+          stock: parseInt(stock, 10) || 0,
+          minStock: minStock ? parseInt(minStock, 10) : 5,
+        };
+      });
+
+      const res = await api.post('/products/bulk', items);
+      setImportResult(res.data.results);
+      loadProducts();
+      loadLowStock();
+    } catch (err: any) {
+      setImportError(err.response?.data?.error || 'Error al importar productos');
+    }
+  }
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -111,11 +178,42 @@ export default function ProductsPage() {
           <button className="btn-secondary" onClick={() => setShowCategoryForm(true)}>
             + Categoría
           </button>
+          <button className="btn-secondary" onClick={() => setShowImportForm(true)}>
+            ⬆️ Importar lote
+          </button>
           <button className="btn-primary" onClick={openNew}>
             + Nuevo producto
           </button>
         </div>
       </div>
+
+      {lowStock.length > 0 && (
+        <div className="card border border-amber-400 bg-amber-50 dark:border-amber-600 dark:bg-amber-900/30">
+          <h2 className="mb-2 text-lg font-bold text-amber-700 dark:text-amber-400">⚠️ Productos con poco stock</h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-amber-200 dark:border-amber-700">
+                  <th className="p-1">Código</th>
+                  <th className="p-1">Nombre</th>
+                  <th className="p-1">Stock actual</th>
+                  <th className="p-1">Stock mínimo</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lowStock.map((p) => (
+                  <tr key={p.id} className="border-b border-amber-100 dark:border-amber-800">
+                    <td className="p-1">{p.code}</td>
+                    <td className="p-1">{p.name}</td>
+                    <td className="p-1 font-bold text-red-600 dark:text-red-400">{p.stock}</td>
+                    <td className="p-1">{p.minStock}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <div className="card flex flex-wrap gap-2">
         <input
@@ -138,6 +236,7 @@ export default function ProductsPage() {
         <table className="w-full text-left">
           <thead>
             <tr className="border-b border-gray-200 dark:border-gray-700">
+              <th className="p-2">Foto</th>
               <th className="p-2">Código</th>
               <th className="p-2">Nombre</th>
               <th className="p-2">Marca</th>
@@ -151,6 +250,15 @@ export default function ProductsPage() {
           <tbody>
             {products.map((p) => (
               <tr key={p.id} className="border-b border-gray-100 dark:border-gray-800">
+                <td className="p-2">
+                  {p.imageUrl ? (
+                    <img src={p.imageUrl} alt={p.name} className="h-10 w-10 rounded object-cover" />
+                  ) : (
+                    <div className="flex h-10 w-10 items-center justify-center rounded bg-gray-200 text-gray-400 dark:bg-gray-700">
+                      📦
+                    </div>
+                  )}
+                </td>
                 <td className="p-2">{p.code}</td>
                 <td className="p-2">{p.name}</td>
                 <td className="p-2">{p.brand || '-'}</td>
@@ -158,7 +266,7 @@ export default function ProductsPage() {
                 <td className="p-2">${Number(p.costPrice).toFixed(2)}</td>
                 <td className="p-2">${Number(p.salePrice).toFixed(2)}</td>
                 <td className="p-2">
-                  <span className={p.stock <= 0 ? 'text-red-500 font-bold' : ''}>{p.stock}</span>
+                  <span className={p.stock <= p.minStock ? 'text-red-500 font-bold' : ''}>{p.stock}</span>
                 </td>
                 <td className="p-2 space-x-2">
                   <button className="btn-secondary px-3 py-1" onClick={() => openEdit(p)}>
@@ -243,6 +351,31 @@ export default function ProductsPage() {
                   />
                 </div>
               </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label">Stock mínimo (alerta)</label>
+                  <input
+                    className="input"
+                    type="number"
+                    step="1"
+                    min="0"
+                    value={form.minStock}
+                    onChange={(e) => setForm({ ...form, minStock: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="label">Foto</label>
+                  <input className="input" type="file" accept="image/*" onChange={handleImageChange} />
+                </div>
+              </div>
+              {form.imageUrl && (
+                <div className="flex items-center gap-3">
+                  <img src={form.imageUrl} alt="Vista previa" className="h-16 w-16 rounded object-cover" />
+                  <button type="button" className="btn-secondary px-3 py-1" onClick={() => setForm({ ...form, imageUrl: '' })}>
+                    Quitar foto
+                  </button>
+                </div>
+              )}
 
               {error && <p className="text-sm text-red-500">{error}</p>}
 
@@ -271,6 +404,64 @@ export default function ProductsPage() {
                 </button>
                 <button type="submit" className="btn-primary flex-1">
                   Guardar
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showImportForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="card w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <h2 className="mb-2 text-xl font-bold">Importar productos en lote</h2>
+            <p className="mb-2 text-sm text-gray-500 dark:text-gray-400">
+              Pegá un producto por línea, separando los valores con comas, en este orden:
+              <br />
+              <code className="text-xs">código, nombre, marca, categoría, precio compra, precio venta, stock, stock mínimo</code>
+              <br />
+              Marca, categoría y stock mínimo son opcionales. Si el código ya existe, se actualiza el producto.
+            </p>
+            <form onSubmit={handleImport} className="space-y-3">
+              <textarea
+                className="input min-h-[180px] font-mono text-sm"
+                placeholder={'P001, Mouse inalámbrico, Logitech, Periféricos, 5000, 9000, 10, 3\nP002, Teclado USB,, Periféricos, 8000, 14000, 5'}
+                value={importText}
+                onChange={(e) => setImportText(e.target.value)}
+              />
+
+              {importError && <p className="text-sm text-red-500">{importError}</p>}
+
+              {importResult && (
+                <div className="max-h-40 overflow-y-auto rounded border border-gray-200 p-2 text-sm dark:border-gray-700">
+                  {importResult.map((r: any, i: number) => (
+                    <p
+                      key={i}
+                      className={
+                        r.status === 'error' ? 'text-red-500' : r.status === 'created' ? 'text-green-600' : 'text-blue-500'
+                      }
+                    >
+                      {r.code}: {r.status === 'created' ? 'creado' : r.status === 'updated' ? 'actualizado' : `error - ${r.error}`}
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  className="btn-secondary flex-1"
+                  onClick={() => {
+                    setShowImportForm(false);
+                    setImportText('');
+                    setImportResult(null);
+                    setImportError('');
+                  }}
+                >
+                  Cerrar
+                </button>
+                <button type="submit" className="btn-primary flex-1">
+                  Importar
                 </button>
               </div>
             </form>

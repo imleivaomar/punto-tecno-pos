@@ -14,6 +14,19 @@ const loginSchema = z.object({
   password: z.string().min(1),
 });
 
+// Lista pública de usuarios activos para la pantalla de selección de usuario en el login.
+router.get(
+  '/users',
+  asyncHandler(async (_req, res) => {
+    const users = await prisma.user.findMany({
+      where: { active: true },
+      select: { id: true, username: true, name: true, role: true },
+      orderBy: { name: 'asc' },
+    });
+    res.json(users);
+  })
+);
+
 router.post(
   '/login',
   asyncHandler(async (req, res) => {

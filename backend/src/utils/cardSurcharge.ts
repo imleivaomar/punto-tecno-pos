@@ -5,7 +5,7 @@ import { CardType } from '@prisma/client';
  *
  * Reglas del negocio:
  * - 1 cuota: sin recargo en cualquier tarjeta.
- * - Tarjeta Naranja: 3 o 6 cuotas -> 20% recargo, mas de 6 -> 30% recargo.
+ * - Tarjeta Naranja: solo admite 1 (sin interés), 3 cuotas (20% recargo) y 6 cuotas (30% recargo).
  * - Tarjeta Premier: 1, 3 y 6 cuotas sin interés.
  * - Tarjeta Bancarizada / Común: se aplica 20% en 3 cuotas y 30% en 6 cuotas (mismo
  *   esquema general salvo Premier que no tiene recargo).
@@ -19,8 +19,8 @@ export function getCardSurchargePercent(cardType: CardType, installments: number
   }
 
   if (cardType === 'NARANJA') {
-    if (installments === 3 || installments === 6) return 20;
-    if (installments > 6) return 30;
+    if (installments === 3) return 20;
+    if (installments >= 6) return 30;
     return 0;
   }
 

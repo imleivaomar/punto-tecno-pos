@@ -127,16 +127,25 @@ export default function POSPage() {
           {results.map((p) => (
             <button
               key={p.id}
-              className="flex w-full flex-col rounded-lg border border-gray-200 p-3 text-left hover:bg-brand-50 dark:border-gray-700 dark:hover:bg-gray-700"
+              className="flex w-full items-center gap-3 rounded-lg border border-gray-200 p-3 text-left hover:bg-brand-50 dark:border-gray-700 dark:hover:bg-gray-700"
               onClick={() => addProduct(p)}
               disabled={p.stock <= 0}
             >
-              <span className="font-semibold">{p.name}</span>
-              <span className="text-sm text-gray-500">
-                Cód: {p.code} {p.brand ? `· ${p.brand}` : ''} · Stock: {p.stock}
-              </span>
-              <span className="text-lg font-bold text-brand-600">${Number(p.salePrice).toFixed(2)}</span>
-              {p.stock <= 0 && <span className="text-sm text-red-500">Sin stock</span>}
+              {p.imageUrl ? (
+                <img src={p.imageUrl} alt={p.name} className="h-12 w-12 shrink-0 rounded object-cover" />
+              ) : (
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-gray-200 text-gray-400 dark:bg-gray-700">
+                  📦
+                </div>
+              )}
+              <div className="flex flex-1 flex-col">
+                <span className="font-semibold">{p.name}</span>
+                <span className="text-sm text-gray-500">
+                  Cód: {p.code} {p.brand ? `· ${p.brand}` : ''} · Stock: {p.stock}
+                </span>
+                <span className="text-lg font-bold text-brand-600">${Number(p.salePrice).toFixed(2)}</span>
+                {p.stock <= 0 && <span className="text-sm text-red-500">Sin stock</span>}
+              </div>
             </button>
           ))}
           {search && results.length === 0 && <p className="text-gray-500">Sin resultados</p>}

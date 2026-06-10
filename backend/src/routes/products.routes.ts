@@ -46,6 +46,20 @@ router.get(
   })
 );
 
+// Productos con stock igual o por debajo del mínimo configurado
+router.get(
+  '/low-stock',
+  asyncHandler(async (_req, res) => {
+    const products = await prisma.product.findMany({
+      where: { active: true },
+      include: { category: true },
+      orderBy: { stock: 'asc' },
+    });
+    const lowStock = products.filter((p) => p.stock <= p.minStock);
+    res.json(lowStock);
+  })
+);
+
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
@@ -65,6 +79,8 @@ const productSchema = z.object({
   costPrice: z.number().nonnegative(),
   salePrice: z.number().nonnegative(),
   stock: z.number().int().default(0),
+  minStock: z.number().int().nonnegative().default(5),
+  imageUrl: z.string().optional().nullable(),
   categoryId: z.string().optional().nullable(),
 });
 
@@ -75,6 +91,48 @@ router.post(
     const data = productSchema.parse(req.body);
     const product = await prisma.product.create({ data, include: { category: true } });
     res.status(201).json(product);
+  })
+);
+
+// Importación masiva: crea o actualiza productos por código
+const bulkProductSchema = z.array(productSchema.partial({ minStock: true }).extend({ categoryName: z.string().optional().nullable() }));
+
+router.post(
+  '/bulk',
+  requireRole('ADMIN'),
+  asyncHandler(async (req, res) => {
+    const items = bulkProductSchema.parse(req.body);
+
+    const results: { code: string; status: 'created' | 'updated' | 'error'; error?: string }[] = [];
+
+    for (const item of items) {
+      try {
+        const { categoryName, ...data } = item;
+        let categoryId = data.categoryId ?? undefined;
+
+        if (categoryName) {
+          const category = await prisma.category.upsert({
+            where: { name: categoryName },
+            create: { name: categoryName },
+            update: {},
+          });
+          categoryId = category.id;
+        }
+
+        const existing = await prisma.product.findUnique({ where: { code: data.code } });
+        if (existing) {
+          await prisma.product.update({ where: { code: data.code }, data: { ...data, categoryId } });
+          results.push({ code: data.code, status: 'updated' });
+        } else {
+          await prisma.product.create({ data: { ...data, categoryId } as any });
+          results.push({ code: data.code, status: 'created' });
+        }
+      } catch (err: any) {
+        results.push({ code: item.code, status: 'error', error: err.message });
+      }
+    }
+
+    res.status(201).json({ results });
   })
 );
 

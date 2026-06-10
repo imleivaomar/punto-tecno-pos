@@ -20,6 +20,8 @@ export interface Product {
   costPrice: number;
   salePrice: number;
   stock: number;
+  minStock: number;
+  imageUrl?: string | null;
   active: boolean;
   categoryId?: string | null;
   category?: Category | null;

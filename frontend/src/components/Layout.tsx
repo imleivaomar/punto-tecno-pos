@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import logo from '../logo/logo.png';
 
 const navItemClass = ({ isActive }: { isActive: boolean }) =>
   `block rounded-lg px-4 py-3 text-lg font-medium transition-colors ${
@@ -22,11 +23,14 @@ export default function Layout() {
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
       <aside className="flex shrink-0 flex-col gap-2 border-b border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-800 md:h-screen md:w-56 md:border-b-0 md:border-r">
-        <div className="mb-2 px-2">
-          <h1 className="text-2xl font-bold text-brand-600">Punto Tecno</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            {user?.name} · {user?.role === 'ADMIN' ? 'Administrador' : 'Cajero'}
-          </p>
+        <div className="mb-2 flex items-center gap-2 px-2">
+          <img src={logo} alt="Punto Tecno" className="h-10 w-10 rounded-full object-cover" />
+          <div>
+            <h1 className="text-xl font-bold text-brand-600">Punto Tecno</h1>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              {user?.name} · {user?.role === 'ADMIN' ? 'Administrador' : 'Cajero'}
+            </p>
+          </div>
         </div>
 
         <nav className="flex flex-1 flex-col gap-1 overflow-y-auto">
