@@ -13,19 +13,19 @@ async function main() {
   }
 
   const users = [
-    { name: 'Jose', username: 'jose', role: 'ADMIN' as const },
-    { name: 'Omar', username: 'omar', role: 'CASHIER' as const },
-    { name: 'Sol', username: 'sol', role: 'CASHIER' as const },
-    { name: 'Anto', username: 'anto', role: 'CASHIER' as const },
-    { name: 'Agustina', username: 'agustina', role: 'CASHIER' as const },
-    { name: 'Sara', username: 'sara', role: 'CASHIER' as const },
+    { name: 'Jose', username: 'jose', roles: ['ADMIN'] as const },
+    { name: 'Omar', username: 'omar', roles: ['CASHIER'] as const },
+    { name: 'Sol', username: 'sol', roles: ['CASHIER'] as const },
+    { name: 'Anto', username: 'anto', roles: ['CASHIER'] as const },
+    { name: 'Agustina', username: 'agustina', roles: ['CASHIER'] as const },
+    { name: 'Sara', username: 'sara', roles: ['CASHIER'] as const },
   ];
 
   for (const user of users) {
     await prisma.user.upsert({
       where: { username: user.username },
       update: {},
-      create: { ...user, password: defaultPassword },
+      create: { name: user.name, username: user.username, roles: [...user.roles], password: defaultPassword },
     });
   }
 
@@ -117,7 +117,7 @@ async function main() {
 
   console.log('Seed completado correctamente.');
   console.log('Usuarios creados (contraseña por defecto: 1234):');
-  users.forEach((u) => console.log(`  - ${u.username} (${u.role})`));
+  users.forEach((u) => console.log(`  - ${u.username} (${u.roles.join(', ')})`));
 }
 
 main()

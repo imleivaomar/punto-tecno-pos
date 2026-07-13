@@ -5,14 +5,14 @@ import PDFDocument from 'pdfkit';
 import { prisma } from '../prisma';
 import { asyncHandler } from '../utils/asyncHandler';
 import { authenticate, AuthUser, requireRole } from '../middleware/auth';
-import { branchWhere } from '../utils/branchScope';
+import { resolveBranchFilter } from '../utils/branchScope';
 
 const router = Router();
 
 router.use(authenticate, requireRole('ADMIN'));
 
 function parseDateRange(query: Record<string, string>, user: AuthUser) {
-  const where: any = { status: 'COMPLETED', ...branchWhere(user) };
+  const where: any = { status: 'COMPLETED', ...resolveBranchFilter(user, query.branchId) };
   if (query.dateFrom || query.dateTo) {
     where.date = {};
     if (query.dateFrom) where.date.gte = new Date(query.dateFrom);

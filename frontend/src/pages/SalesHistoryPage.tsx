@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
-import { Sale } from '../types';
+import { Branch, Sale } from '../types';
 import { useAuth } from '../context/AuthContext';
+import WarrantyTicketModal from '../components/pos/WarrantyTicketModal';
+import { formatCurrency } from '../utils/format';
 
 const PAYMENT_LABELS: Record<string, string> = {
   CASH: 'Efectivo',
@@ -19,18 +21,28 @@ const CARD_LABELS: Record<string, string> = {
 };
 
 export default function SalesHistoryPage() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, user } = useAuth();
   const [sales, setSales] = useState<Sale[]>([]);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('');
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [branchId, setBranchId] = useState(user?.branchId || '');
   const [selected, setSelected] = useState<Sale | null>(null);
+  const [showWarranty, setShowWarranty] = useState(false);
+
+  useEffect(() => {
+    if (isAdmin) {
+      api.get('/branches').then((res) => setBranches(res.data));
+    }
+  }, [isAdmin]);
 
   function load() {
     const params: Record<string, string> = {};
     if (isAdmin) {
       if (dateFrom) params.dateFrom = dateFrom;
       if (dateTo) params.dateTo = dateTo;
+      if (branchId) params.branchId = branchId;
     }
     if (paymentMethod) params.paymentMethod = paymentMethod;
     api.get('/sales', { params }).then((res) => setSales(res.data.sales));
@@ -38,7 +50,7 @@ export default function SalesHistoryPage() {
 
   useEffect(() => {
     load();
-  }, [dateFrom, dateTo, paymentMethod]);
+  }, [dateFrom, dateTo, paymentMethod, branchId]);
 
   async function handleCancel(id: string) {
     if (!confirm('¿Cancelar esta venta? Se repondrá el stock y se revertirá la cuenta corriente si corresponde.')) return;
@@ -62,6 +74,16 @@ export default function SalesHistoryPage() {
             <div>
               <label className="label">Hasta</label>
               <input className="input" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+            </div>
+            <div>
+              <label className="label">Sucursal</label>
+              <select className="input" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
             </div>
           </>
         )}
@@ -101,7 +123,7 @@ export default function SalesHistoryPage() {
                   {PAYMENT_LABELS[s.paymentMethod]}
                   {s.cardType ? ` (${CARD_LABELS[s.cardType]} - ${s.installments}c)` : ''}
                 </td>
-                <td className="p-2 font-bold">${Number(s.total).toFixed(2)}</td>
+                <td className="p-2 font-bold">{formatCurrency(s.total)}</td>
                 <td className="p-2">
                   <span className={s.status === 'CANCELLED' ? 'text-red-500' : 'text-green-500'}>
                     {s.status === 'CANCELLED' ? 'Cancelada' : 'Completada'}
@@ -134,7 +156,7 @@ export default function SalesHistoryPage() {
                   <span>
                     {item.quantity} x {item.description} {item.isUnregistered && <em className="text-orange-500">(sin registrar)</em>}
                   </span>
-                  <span>${Number(item.subtotal).toFixed(2)}</span>
+                  <span>{formatCurrency(item.subtotal)}</span>
                 </div>
               ))}
             </div>
@@ -142,33 +164,33 @@ export default function SalesHistoryPage() {
             <div className="space-y-1 border-t border-gray-200 pt-2 dark:border-gray-700">
               <div className="flex justify-between">
                 <span>Subtotal</span>
-                <span>${Number(selected.subtotal).toFixed(2)}</span>
+                <span>{formatCurrency(selected.subtotal)}</span>
               </div>
               {Number(selected.discount) > 0 && (
                 <div className="flex justify-between text-green-500">
                   <span>Descuento</span>
-                  <span>-${Number(selected.discount).toFixed(2)}</span>
+                  <span>-{formatCurrency(selected.discount)}</span>
                 </div>
               )}
               {Number(selected.surcharge) > 0 && (
                 <div className="flex justify-between text-orange-500">
                   <span>Recargo</span>
-                  <span>+${Number(selected.surcharge).toFixed(2)}</span>
+                  <span>+{formatCurrency(selected.surcharge)}</span>
                 </div>
               )}
               <div className="flex justify-between text-xl font-bold">
                 <span>Total</span>
-                <span>${Number(selected.total).toFixed(2)}</span>
+                <span>{formatCurrency(selected.total)}</span>
               </div>
               {selected.paymentMethod === 'CASH' && (
                 <>
                   <div className="flex justify-between">
                     <span>Recibido</span>
-                    <span>${Number(selected.amountReceived).toFixed(2)}</span>
+                    <span>{formatCurrency(selected.amountReceived)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span>Vuelto</span>
-                    <span>${Number(selected.changeGiven).toFixed(2)}</span>
+                    <span>{formatCurrency(selected.changeGiven)}</span>
                   </div>
                 </>
               )}
@@ -180,6 +202,11 @@ export default function SalesHistoryPage() {
               <button className="btn-secondary flex-1" onClick={() => setSelected(null)}>
                 Cerrar
               </button>
+              {selected.warrantyConfirmed && (
+                <button className="btn-secondary flex-1" onClick={() => setShowWarranty(true)}>
+                  🛡 Imprimir garantía
+                </button>
+              )}
               {isAdmin && selected.status !== 'CANCELLED' && (
                 <button className="btn-danger flex-1" onClick={() => handleCancel(selected.id)}>
                   Cancelar venta
@@ -188,6 +215,17 @@ export default function SalesHistoryPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {selected && showWarranty && (
+        <WarrantyTicketModal
+          saleId={selected.id}
+          date={selected.date}
+          expiresAt={selected.warrantyExpiresAt}
+          customerName={selected.customer?.name}
+          items={selected.items.map((item) => ({ key: item.id, description: item.description, quantity: item.quantity }))}
+          onClose={() => setShowWarranty(false)}
+        />
       )}
     </div>
   );

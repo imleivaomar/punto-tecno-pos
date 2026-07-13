@@ -5,7 +5,7 @@ import { prisma } from '../prisma';
 import { asyncHandler } from '../utils/asyncHandler';
 import { authenticate, requireRole } from '../middleware/auth';
 import { HttpError } from '../middleware/errorHandler';
-import { branchWhere } from '../utils/branchScope';
+import { branchWhere, resolveBranchFilter } from '../utils/branchScope';
 
 const router = Router();
 
@@ -113,9 +113,14 @@ router.post(
       data: {
         status: 'CLOSED',
         closedAt: new Date(),
+        closedById: req.user!.id,
         finalAmount,
         difference,
         notes: notes || null,
+      },
+      include: {
+        openedBy: { select: { id: true, name: true } },
+        closedBy: { select: { id: true, name: true } },
       },
     });
 
@@ -127,8 +132,9 @@ router.get(
   '/history',
   requireRole('ADMIN'),
   asyncHandler(async (req, res) => {
+    const { branchId } = req.query as Record<string, string>;
     const sessions = await prisma.cashSession.findMany({
-      where: branchWhere(req.user!),
+      where: resolveBranchFilter(req.user!, branchId),
       include: { openedBy: { select: { id: true, name: true } } },
       orderBy: { openedAt: 'desc' },
       take: 100,

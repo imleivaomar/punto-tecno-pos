@@ -1,15 +1,19 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { Role } from '../types';
+import { roleLabel } from '../utils/roleLabel';
 
 interface UserRow {
   id: string;
   name: string;
   username: string;
-  role: 'ADMIN' | 'CASHIER';
+  roles: Role[];
   active: boolean;
 }
 
-const emptyForm = { id: '', name: '', username: '', password: '', role: 'CASHIER' as 'ADMIN' | 'CASHIER' };
+const ALL_ROLES: Role[] = ['VENDEDOR', 'CASHIER', 'REPOSITOR', 'ADMIN'];
+
+const emptyForm = { id: '', name: '', username: '', password: '', roles: ['CASHIER'] as Role[] };
 
 export default function UsersPage() {
   const [users, setUsers] = useState<UserRow[]>([]);
@@ -32,17 +36,28 @@ export default function UsersPage() {
   }
 
   function openEdit(u: UserRow) {
-    setForm({ id: u.id, name: u.name, username: u.username, password: '', role: u.role });
+    setForm({ id: u.id, name: u.name, username: u.username, password: '', roles: u.roles });
     setShowForm(true);
     setError('');
+  }
+
+  function toggleRole(role: Role) {
+    setForm((f) => ({
+      ...f,
+      roles: f.roles.includes(role) ? f.roles.filter((r) => r !== role) : [...f.roles, role],
+    }));
   }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError('');
+    if (form.roles.length === 0) {
+      setError('Debe seleccionar al menos un rol');
+      return;
+    }
     try {
       if (form.id) {
-        const payload: any = { name: form.name, username: form.username, role: form.role };
+        const payload: any = { name: form.name, username: form.username, roles: form.roles };
         if (form.password) payload.password = form.password;
         await api.put(`/users/${form.id}`, payload);
       } else {
@@ -50,7 +65,7 @@ export default function UsersPage() {
           setError('La contraseña es obligatoria para nuevos usuarios');
           return;
         }
-        await api.post('/users', { name: form.name, username: form.username, password: form.password, role: form.role });
+        await api.post('/users', { name: form.name, username: form.username, password: form.password, roles: form.roles });
       }
       setShowForm(false);
       load();
@@ -94,7 +109,7 @@ export default function UsersPage() {
               <tr key={u.id} className="border-b border-gray-100 dark:border-gray-800">
                 <td className="p-2">{u.name}</td>
                 <td className="p-2">{u.username}</td>
-                <td className="p-2">{u.role === 'ADMIN' ? 'Administrador' : 'Cajero'}</td>
+                <td className="p-2">{u.roles.map(roleLabel).join(', ')}</td>
                 <td className="p-2">
                   <span className={u.active ? 'text-green-500' : 'text-red-500'}>{u.active ? 'Activo' : 'Inactivo'}</span>
                 </td>
@@ -130,11 +145,15 @@ export default function UsersPage() {
                 <input className="input" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
               </div>
               <div>
-                <label className="label">Rol</label>
-                <select className="input" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as any })}>
-                  <option value="CASHIER">Cajero</option>
-                  <option value="ADMIN">Administrador</option>
-                </select>
+                <label className="label">Roles</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {ALL_ROLES.map((r) => (
+                    <label key={r} className="flex items-center gap-2 rounded-lg border border-gray-200 p-2 dark:border-gray-700">
+                      <input type="checkbox" checked={form.roles.includes(r)} onChange={() => toggleRole(r)} />
+                      {roleLabel(r)}
+                    </label>
+                  ))}
+                </div>
               </div>
 
               {error && <p className="text-sm text-red-500">{error}</p>}

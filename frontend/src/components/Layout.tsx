@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { roleLabel } from '../utils/roleLabel';
 import logo from '../logo/logo.png';
 
 const navItemClass = ({ isActive }: { isActive: boolean }) =>
@@ -11,7 +12,7 @@ const navItemClass = ({ isActive }: { isActive: boolean }) =>
   }`;
 
 export default function Layout() {
-  const { user, logout, isAdmin } = useAuth();
+  const { user, logout, isAdmin, isVendedor, isRepositor } = useAuth();
   const { dark, toggle } = useTheme();
   const navigate = useNavigate();
 
@@ -28,7 +29,7 @@ export default function Layout() {
           <div>
             <h1 className="text-xl font-bold text-brand-600">Punto Tecno</h1>
             <p className="text-sm text-gray-500 dark:text-gray-400">
-              {user?.name} · {user?.role === 'ADMIN' ? 'Administrador' : 'Cajero'}
+              {user?.name} · {user && roleLabel(user.role)}
             </p>
             <p className="text-xs text-gray-400 dark:text-gray-500">📍 {user?.branchName}</p>
           </div>
@@ -38,29 +39,46 @@ export default function Layout() {
           <NavLink to="/" end className={navItemClass}>
             🛒 Venta
           </NavLink>
-          {isAdmin && (
-            <NavLink to="/products" className={navItemClass}>
-              📦 Productos
+          {(isRepositor || isAdmin) && (
+            <NavLink to="/stock" className={navItemClass}>
+              📥 Stock
             </NavLink>
           )}
-          <NavLink to="/customers" className={navItemClass}>
-            👤 Clientes
-          </NavLink>
-          <NavLink to="/cash" className={navItemClass}>
-            💰 Caja
-          </NavLink>
-          <NavLink to="/sales" className={navItemClass}>
-            🧾 Ventas
-          </NavLink>
-          {isAdmin && (
-            <NavLink to="/reports" className={navItemClass}>
-              📊 Reportes
-            </NavLink>
-          )}
-          {isAdmin && (
-            <NavLink to="/users" className={navItemClass}>
-              🧑‍💼 Usuarios
-            </NavLink>
+          {!isVendedor && (
+            <>
+              {isAdmin && (
+                <NavLink to="/products" className={navItemClass}>
+                  📦 Productos
+                </NavLink>
+              )}
+              <NavLink to="/customers" className={navItemClass}>
+                👤 Clientes
+              </NavLink>
+              <NavLink to="/cash" className={navItemClass}>
+                💰 Caja
+              </NavLink>
+              <NavLink to="/sales" className={navItemClass}>
+                🧾 Ventas
+              </NavLink>
+              <NavLink to="/review" className={navItemClass}>
+                ✅ Revisión
+              </NavLink>
+              {isAdmin && (
+                <NavLink to="/reports" className={navItemClass}>
+                  📊 Reportes
+                </NavLink>
+              )}
+              {isAdmin && (
+                <NavLink to="/users" className={navItemClass}>
+                  🧑‍💼 Usuarios
+                </NavLink>
+              )}
+              {isAdmin && (
+                <NavLink to="/backup" className={navItemClass}>
+                  🗄 Backup
+                </NavLink>
+              )}
+            </>
           )}
         </nav>
 

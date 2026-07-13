@@ -1,10 +1,11 @@
-export type Role = 'ADMIN' | 'CASHIER';
+export type Role = 'ADMIN' | 'CASHIER' | 'VENDEDOR' | 'REPOSITOR';
 
 export interface AuthUser {
   id: string;
   username: string;
   name: string;
   role: Role;
+  roles: Role[];
   branchId: string;
   branchName: string;
 }
@@ -102,7 +103,11 @@ export interface Sale {
   surcharge: number;
   total: number;
   observations?: string | null;
-  status: 'COMPLETED' | 'CANCELLED';
+  status: 'PENDING' | 'COMPLETED' | 'CANCELLED';
+  branchId?: string | null;
+  warrantyRequested?: boolean;
+  warrantyConfirmed?: boolean;
+  warrantyExpiresAt?: string | null;
   paymentMethod: PaymentMethod;
   cardType?: CardType | null;
   installments?: number | null;
@@ -117,6 +122,8 @@ export interface CashSession {
   closedAt?: string | null;
   openedById: string;
   openedBy?: { id: string; name: string };
+  closedById?: string | null;
+  closedBy?: { id: string; name: string } | null;
   initialAmount: number;
   finalAmount?: number | null;
   difference?: number | null;

@@ -8,3 +8,12 @@ export function branchWhere(user: AuthUser): Record<string, unknown> {
   }
   return { branchId: user.branchId };
 }
+
+// Permite a un admin consultar una sucursal específica (incluida "sin sucursal")
+// pasando ?branchId=<id> o ?branchId=null. Sin ese parámetro, se usa el alcance habitual.
+export function resolveBranchFilter(user: AuthUser, queryBranchId?: string): Record<string, unknown> {
+  if (user.role === 'ADMIN' && queryBranchId) {
+    return { branchId: queryBranchId === 'null' ? null : queryBranchId };
+  }
+  return branchWhere(user);
+}

@@ -6,7 +6,7 @@ import { asyncHandler } from '../utils/asyncHandler';
 import { authenticate, requireRole } from '../middleware/auth';
 import { HttpError } from '../middleware/errorHandler';
 import { getCardSurchargePercent } from '../utils/cardSurcharge';
-import { branchWhere } from '../utils/branchScope';
+import { branchWhere, resolveBranchFilter } from '../utils/branchScope';
 
 const router = Router();
 
@@ -25,26 +25,44 @@ const saleSchema = z.object({
   items: z.array(itemSchema).min(1),
   discount: z.number().nonnegative().default(0),
   observations: z.string().optional().nullable(),
-  paymentMethod: z.enum(['CASH', 'TRANSFER', 'QR', 'ACCOUNT', 'CARD']),
+  paymentMethod: z.enum(['CASH', 'TRANSFER', 'QR', 'ACCOUNT', 'CARD']).optional(),
   cardType: z.enum(['BANCARIZADA', 'PREMIER', 'NARANJA', 'COMUN']).optional().nullable(),
   installments: z.number().int().positive().optional().nullable(),
   amountReceived: z.number().nonnegative().optional().nullable(),
   cashSessionId: z.string().optional().nullable(),
+  warranty: z.boolean().optional().default(false),
 });
+
+// Recibe los datos de pago para finalizar (aprobar) una venta pendiente de revisión
+const approvalSchema = z.object({
+  paymentMethod: z.enum(['CASH', 'TRANSFER', 'QR', 'ACCOUNT', 'CARD']),
+  cardType: z.enum(['BANCARIZADA', 'PREMIER', 'NARANJA', 'COMUN']).optional().nullable(),
+  installments: z.number().int().positive().optional().nullable(),
+  amountReceived: z.number().nonnegative().optional().nullable(),
+  customerId: z.string().optional().nullable(),
+  confirmWarranty: z.boolean().optional().default(false),
+});
+
+const WARRANTY_DAYS = 7;
+function warrantyExpiry(from: Date = new Date()): Date {
+  const date = new Date(from);
+  date.setDate(date.getDate() + WARRANTY_DAYS);
+  return date;
+}
 
 // GET /api/sales?dateFrom=&dateTo=&customerId=&paymentMethod=&userId=
 router.get(
   '/',
   asyncHandler(async (req, res) => {
-    const { dateFrom, dateTo, customerId, paymentMethod, userId, page = '1', pageSize = '50' } = req.query as Record<
+    const { dateFrom, dateTo, customerId, paymentMethod, userId, branchId, page = '1', pageSize = '50' } = req.query as Record<
       string,
       string
     >;
 
-    const where: any = { ...branchWhere(req.user!) };
+    const where: any = { ...resolveBranchFilter(req.user!, branchId), status: { not: 'PENDING' } };
 
-    // Cajeros solo ven las ventas del día actual y propias
-    if (req.user!.role === 'CASHIER') {
+    // Cajeros y vendedores solo ven las ventas del día actual y propias
+    if (req.user!.role === 'CASHIER' || req.user!.role === 'VENDEDOR') {
       const startOfDay = new Date();
       startOfDay.setHours(0, 0, 0, 0);
       where.date = { gte: startOfDay };
@@ -83,6 +101,25 @@ router.get(
   })
 );
 
+// Ventas pendientes de revisión (creadas por vendedores) de la sucursal actual
+router.get(
+  '/pending',
+  requireRole('ADMIN', 'CASHIER'),
+  asyncHandler(async (req, res) => {
+    const sales = await prisma.sale.findMany({
+      where: { ...branchWhere(req.user!), status: 'PENDING' },
+      include: {
+        user: { select: { id: true, name: true } },
+        customer: { select: { id: true, name: true } },
+        items: true,
+      },
+      orderBy: { date: 'asc' },
+    });
+
+    res.json(sales);
+  })
+);
+
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
@@ -96,7 +133,7 @@ router.get(
     });
     if (!sale) throw new HttpError(404, 'Venta no encontrada');
 
-    if (req.user!.role === 'CASHIER' && sale.userId !== req.user!.id) {
+    if ((req.user!.role === 'CASHIER' || req.user!.role === 'VENDEDOR') && sale.userId !== req.user!.id) {
       throw new HttpError(403, 'No tiene permisos para ver esta venta');
     }
 
@@ -108,13 +145,20 @@ router.post(
   '/',
   asyncHandler(async (req, res) => {
     const data = saleSchema.parse(req.body);
+    const isVendedor = req.user!.role === 'VENDEDOR';
 
-    if (data.paymentMethod === 'ACCOUNT' && !data.customerId) {
-      throw new HttpError(400, 'Debe seleccionar un cliente para venta a cuenta corriente');
-    }
+    if (!isVendedor) {
+      if (!data.paymentMethod) {
+        throw new HttpError(400, 'Debe indicar el método de pago');
+      }
 
-    if (data.paymentMethod === 'CARD' && (!data.cardType || !data.installments)) {
-      throw new HttpError(400, 'Debe indicar tipo de tarjeta y cantidad de cuotas');
+      if (data.paymentMethod === 'ACCOUNT' && !data.customerId) {
+        throw new HttpError(400, 'Debe seleccionar un cliente para venta a cuenta corriente');
+      }
+
+      if (data.paymentMethod === 'CARD' && (!data.cardType || !data.installments)) {
+        throw new HttpError(400, 'Debe indicar tipo de tarjeta y cantidad de cuotas');
+      }
     }
 
     // Calcular subtotal
@@ -129,7 +173,7 @@ router.post(
 
     // Recargo por tarjeta
     let surcharge = new Prisma.Decimal(0);
-    if (data.paymentMethod === 'CARD') {
+    if (!isVendedor && data.paymentMethod === 'CARD') {
       const percent = getCardSurchargePercent(data.cardType as any, data.installments as number);
       surcharge = totalBeforeSurcharge.times(percent).dividedBy(100);
     }
@@ -137,7 +181,7 @@ router.post(
     const total = totalBeforeSurcharge.plus(surcharge);
 
     let changeGiven: Prisma.Decimal | null = null;
-    if (data.paymentMethod === 'CASH') {
+    if (!isVendedor && data.paymentMethod === 'CASH') {
       if (data.amountReceived == null) throw new HttpError(400, 'Debe indicar el monto recibido');
       const received = new Prisma.Decimal(data.amountReceived);
       if (received.lessThan(total)) throw new HttpError(400, 'El monto recibido es menor al total');
@@ -173,12 +217,16 @@ router.post(
           surcharge,
           total,
           observations: data.observations || null,
-          paymentMethod: data.paymentMethod,
-          cardType: data.cardType || null,
-          installments: data.installments || null,
-          amountReceived: data.amountReceived ?? null,
-          changeGiven,
-          cashSessionId: data.cashSessionId || null,
+          status: isVendedor ? 'PENDING' : 'COMPLETED',
+          paymentMethod: isVendedor ? 'CASH' : (data.paymentMethod as any),
+          cardType: isVendedor ? null : data.cardType || null,
+          installments: isVendedor ? null : data.installments || null,
+          amountReceived: isVendedor ? null : data.amountReceived ?? null,
+          changeGiven: isVendedor ? null : changeGiven,
+          cashSessionId: isVendedor ? null : data.cashSessionId || null,
+          warrantyRequested: data.warranty,
+          warrantyConfirmed: !isVendedor && data.warranty,
+          warrantyExpiresAt: !isVendedor && data.warranty ? warrantyExpiry() : null,
           branchId,
           items: {
             create: data.items.map((item) => ({
@@ -194,8 +242,136 @@ router.post(
         include: { items: true },
       });
 
-      // Descontar stock de la sucursal actual
-      for (const item of data.items) {
+      if (!isVendedor) {
+        // Descontar stock de la sucursal actual
+        for (const item of data.items) {
+          if (!item.isUnregistered && item.productId) {
+            await tx.productStock.update({
+              where: { productId_branchId: { productId: item.productId, branchId } },
+              data: { stock: { decrement: item.quantity } },
+            });
+          }
+        }
+
+        // Cuenta corriente
+        if (data.paymentMethod === 'ACCOUNT' && data.customerId) {
+          const customer = await tx.customer.findUnique({ where: { id: data.customerId } });
+          if (!customer) throw new HttpError(404, 'Cliente no encontrado');
+          const newBalance = new Prisma.Decimal(customer.balance).plus(total);
+
+          await tx.customer.update({ where: { id: customer.id }, data: { balance: newBalance } });
+          await tx.accountMovement.create({
+            data: {
+              customerId: customer.id,
+              saleId: created.id,
+              type: 'CHARGE',
+              amount: total,
+              balanceAfter: newBalance,
+              description: `Venta #${created.id.substring(0, 8)}`,
+            },
+          });
+        }
+      }
+
+      return created;
+    });
+
+    res.status(201).json(sale);
+  })
+);
+
+// Aprobar una venta pendiente (de un vendedor): completa el pago, descuenta stock y asigna caja
+router.post(
+  '/:id/approve',
+  requireRole('ADMIN', 'CASHIER'),
+  asyncHandler(async (req, res) => {
+    const data = approvalSchema.parse(req.body);
+    const sale = await prisma.sale.findUnique({ where: { id: req.params.id }, include: { items: true } });
+    if (!sale) throw new HttpError(404, 'Venta no encontrada');
+    if (sale.status !== 'PENDING') throw new HttpError(400, 'La venta ya fue procesada');
+
+    const customerId = data.customerId !== undefined ? data.customerId : sale.customerId;
+
+    if (data.paymentMethod === 'ACCOUNT' && !customerId) {
+      throw new HttpError(400, 'Debe seleccionar un cliente para venta a cuenta corriente');
+    }
+
+    if (data.paymentMethod === 'CARD' && (!data.cardType || !data.installments)) {
+      throw new HttpError(400, 'Debe indicar tipo de tarjeta y cantidad de cuotas');
+    }
+
+    const branchId = sale.branchId || req.user!.branchId;
+
+    const subtotal = new Prisma.Decimal(sale.subtotal);
+    const discount = new Prisma.Decimal(sale.discount);
+    let totalBeforeSurcharge = subtotal.minus(discount);
+    if (totalBeforeSurcharge.isNegative()) totalBeforeSurcharge = new Prisma.Decimal(0);
+
+    let surcharge = new Prisma.Decimal(0);
+    if (data.paymentMethod === 'CARD') {
+      const percent = getCardSurchargePercent(data.cardType as any, data.installments as number);
+      surcharge = totalBeforeSurcharge.times(percent).dividedBy(100);
+    }
+    const total = totalBeforeSurcharge.plus(surcharge);
+
+    let changeGiven: Prisma.Decimal | null = null;
+    if (data.paymentMethod === 'CASH') {
+      if (data.amountReceived == null) throw new HttpError(400, 'Debe indicar el monto recibido');
+      const received = new Prisma.Decimal(data.amountReceived);
+      if (received.lessThan(total)) throw new HttpError(400, 'El monto recibido es menor al total');
+      changeGiven = received.minus(total);
+    }
+
+    // Validar stock disponible (puede haber cambiado desde que se envió la venta)
+    const productIds = sale.items.filter((i) => !i.isUnregistered && i.productId).map((i) => i.productId as string);
+    const products = productIds.length
+      ? await prisma.product.findMany({ where: { id: { in: productIds } }, include: { stocks: { where: { branchId } } } })
+      : [];
+    const productMap = new Map(products.map((p) => [p.id, p]));
+
+    for (const item of sale.items) {
+      if (!item.isUnregistered && item.productId) {
+        const product = productMap.get(item.productId);
+        if (!product) throw new HttpError(404, `Producto no encontrado: ${item.description}`);
+        const stock = product.stocks[0]?.stock ?? 0;
+        if (stock < item.quantity) {
+          throw new HttpError(400, `Stock insuficiente para "${product.name}" (disponible: ${stock})`);
+        }
+      }
+    }
+
+    let cashSessionId: string | null = null;
+    if (data.paymentMethod !== 'ACCOUNT') {
+      const openSession = await prisma.cashSession.findFirst({
+        where: { branchId, status: 'OPEN' },
+        orderBy: { openedAt: 'desc' },
+      });
+      cashSessionId = openSession?.id || null;
+    }
+
+    const confirmWarranty = sale.warrantyRequested && data.confirmWarranty;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const result = await tx.sale.update({
+        where: { id: sale.id },
+        data: {
+          status: 'COMPLETED',
+          customerId: customerId || null,
+          surcharge,
+          total,
+          paymentMethod: data.paymentMethod,
+          cardType: data.cardType || null,
+          installments: data.installments || null,
+          amountReceived: data.amountReceived ?? null,
+          changeGiven,
+          cashSessionId,
+          warrantyConfirmed: confirmWarranty,
+          warrantyExpiresAt: confirmWarranty ? warrantyExpiry() : null,
+        },
+        include: { items: true },
+      });
+
+      for (const item of sale.items) {
         if (!item.isUnregistered && item.productId) {
           await tx.productStock.update({
             where: { productId_branchId: { productId: item.productId, branchId } },
@@ -204,9 +380,8 @@ router.post(
         }
       }
 
-      // Cuenta corriente
-      if (data.paymentMethod === 'ACCOUNT' && data.customerId) {
-        const customer = await tx.customer.findUnique({ where: { id: data.customerId } });
+      if (data.paymentMethod === 'ACCOUNT' && customerId) {
+        const customer = await tx.customer.findUnique({ where: { id: customerId } });
         if (!customer) throw new HttpError(404, 'Cliente no encontrado');
         const newBalance = new Prisma.Decimal(customer.balance).plus(total);
 
@@ -214,19 +389,33 @@ router.post(
         await tx.accountMovement.create({
           data: {
             customerId: customer.id,
-            saleId: created.id,
+            saleId: result.id,
             type: 'CHARGE',
             amount: total,
             balanceAfter: newBalance,
-            description: `Venta #${created.id.substring(0, 8)}`,
+            description: `Venta #${result.id.substring(0, 8)}`,
           },
         });
       }
 
-      return created;
+      return result;
     });
 
-    res.status(201).json(sale);
+    res.json(updated);
+  })
+);
+
+// Rechazar una venta pendiente: la cancela sin afectar stock (nunca se descontó)
+router.post(
+  '/:id/reject',
+  requireRole('ADMIN', 'CASHIER'),
+  asyncHandler(async (req, res) => {
+    const sale = await prisma.sale.findUnique({ where: { id: req.params.id } });
+    if (!sale) throw new HttpError(404, 'Venta no encontrada');
+    if (sale.status !== 'PENDING') throw new HttpError(400, 'La venta ya fue procesada');
+
+    const updated = await prisma.sale.update({ where: { id: sale.id }, data: { status: 'CANCELLED' } });
+    res.json(updated);
   })
 );
 

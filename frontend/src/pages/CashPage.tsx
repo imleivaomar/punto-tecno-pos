@@ -1,7 +1,9 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import html2canvas from 'html2canvas';
 import { api } from '../api/client';
 import { CashMovement, CashSession } from '../types';
 import CurrencyInput from '../components/CurrencyInput';
+import { formatCurrency } from '../utils/format';
 
 const PAYMENT_LABELS: Record<string, string> = {
   CASH: 'Efectivo',
@@ -17,7 +19,7 @@ const PAYMENT_LABELS: Record<string, string> = {
 export default function CashPage() {
   const [session, setSession] = useState<CashSession | null | undefined>(undefined);
   const [movements, setMovements] = useState<CashMovement[]>([]);
-  const [initialAmount, setInitialAmount] = useState('');
+  const [initialAmount, setInitialAmount] = useState('10000');
   const [movType, setMovType] = useState<'INCOME' | 'EXPENSE'>('INCOME');
   const [movAmount, setMovAmount] = useState('');
   const [movDescription, setMovDescription] = useState('');
@@ -54,7 +56,7 @@ export default function CashPage() {
     setError('');
     try {
       await api.post('/cash/open', { initialAmount: parseFloat(initialAmount) || 0 });
-      setInitialAmount('');
+      setInitialAmount('10000');
       load();
     } catch (err: any) {
       setError(err.response?.data?.error || 'Error al abrir la caja');
@@ -127,7 +129,7 @@ export default function CashPage() {
       <div className="card grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="Abierta por" value={session.openedBy?.name || '-'} />
         <Stat label="Fecha apertura" value={new Date(session.openedAt).toLocaleString('es-AR')} />
-        <Stat label="Monto inicial" value={`$${Number(session.initialAmount).toFixed(2)}`} />
+        <Stat label="Monto inicial" value={formatCurrency(session.initialAmount)} />
         {summary && <Stat label="Ventas registradas" value={String(summary.salesCount)} />}
       </div>
 
@@ -138,15 +140,18 @@ export default function CashPage() {
             {Object.entries(summary.totalsByMethod).map(([key, val]: [string, any]) => (
               <div key={key} className="rounded-lg bg-gray-100 p-2 dark:bg-gray-700">
                 <p className="text-sm text-gray-500">{PAYMENT_LABELS[key] || key}</p>
-                <p className="text-lg font-bold">${Number(val).toFixed(2)}</p>
+                <p className="text-lg font-bold">{formatCurrency(val as any)}</p>
               </div>
             ))}
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Stat label="Total vendido" value={`$${Number(summary.totalSold).toFixed(2)}`} />
+            <Stat label="Total vendido" value={formatCurrency(summary.totalSold)} />
             <Stat label="Productos vendidos" value={String(summary.registeredItemsCount)} />
             <Stat label="Sin registrar vendidos" value={String(summary.unregisteredItemsCount)} />
-            <Stat label="Ingresos / Egresos manuales" value={`+$${Number(summary.manualIncome).toFixed(2)} / -$${Number(summary.manualExpense).toFixed(2)}`} />
+            <Stat
+              label="Ingresos / Egresos manuales"
+              value={`+${formatCurrency(summary.manualIncome)} / -${formatCurrency(summary.manualExpense)}`}
+            />
           </div>
         </div>
       )}
@@ -175,7 +180,8 @@ export default function CashPage() {
                 </p>
               </div>
               <p className={m.type === 'INCOME' ? 'font-bold text-green-500' : 'font-bold text-red-500'}>
-                {m.type === 'INCOME' ? '+' : '-'}${Number(m.amount).toFixed(2)}
+                {m.type === 'INCOME' ? '+' : '-'}
+                {formatCurrency(m.amount)}
               </p>
             </div>
           ))}
@@ -219,21 +225,109 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 function CloseSummary({ result, onClose }: { result: any; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [working, setWorking] = useState(false);
+
+  const closedAt = new Date(result.session.closedAt);
+  const turno = closedAt.getHours() < 14 ? 'Mañana' : 'Tarde';
+  const cajero = result.session.closedBy?.name || '-';
+  const totals = result.summary.totalsByMethod;
+  const totalCash = Number(totals.CASH) || 0;
+  const totalTransfer = Number(totals.TRANSFER) || 0;
+  const totalQR = Number(totals.QR) || 0;
+  const totalCard =
+    (Number(totals.CARD_BANCARIZADA) || 0) +
+    (Number(totals.CARD_PREMIER) || 0) +
+    (Number(totals.CARD_NARANJA) || 0) +
+    (Number(totals.CARD_COMUN) || 0);
+  const totalSold = Number(result.summary.totalSold) || 0;
+
+  function handlePrint() {
+    window.print();
+  }
+
+  async function handleShareOrDownload() {
+    if (!ref.current) return;
+    setWorking(true);
+    try {
+      const canvas = await html2canvas(ref.current);
+      canvas.toBlob(async (blob) => {
+        if (!blob) {
+          setWorking(false);
+          return;
+        }
+        const fileName = `cierre-${closedAt.toISOString().slice(0, 10)}.jpg`;
+        const file = new File([blob], fileName, { type: 'image/jpeg' });
+
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({ files: [file], title: 'Resumen de cierre' });
+          } catch {
+            // el usuario canceló el share
+          }
+        } else {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = fileName;
+          a.click();
+          URL.revokeObjectURL(url);
+        }
+        setWorking(false);
+      }, 'image/jpeg');
+    } catch {
+      setWorking(false);
+    }
+  }
+
   return (
-    <div className="card border-2 border-green-500">
-      <h2 className="mb-2 text-lg font-bold">Resumen de cierre anterior</h2>
-      <div className="space-y-1 text-sm">
-        <p>Total vendido: ${Number(result.summary.totalSold).toFixed(2)}</p>
-        <p>Cantidad de ventas: {result.summary.salesCount}</p>
-        <p>Efectivo esperado: ${Number(result.expectedCash).toFixed(2)}</p>
-        <p>Monto contado: ${Number(result.session.finalAmount).toFixed(2)}</p>
-        <p className={Number(result.difference) === 0 ? 'text-green-500' : 'text-red-500'}>
-          Diferencia: ${Number(result.difference).toFixed(2)}
-        </p>
+    <div className="card border-2 border-green-500 print:static print:border-0">
+      <div ref={ref} id="close-summary" className="space-y-2 bg-white p-2 dark:bg-gray-800">
+        <h2 className="text-lg font-bold">Resumen de cierre de caja</h2>
+        <div className="space-y-1 text-sm">
+          <p>
+            <span className="font-semibold">Fecha:</span> {closedAt.toLocaleDateString('es-AR')}
+          </p>
+          <p>
+            <span className="font-semibold">Turno:</span> {turno}
+          </p>
+          <p>
+            <span className="font-semibold">Cajero:</span> {cajero}
+          </p>
+          <hr className="border-gray-300 dark:border-gray-600" />
+          <p>
+            <span className="font-semibold">Total efectivo:</span> {formatCurrency(totalCash)}
+          </p>
+          <p>
+            <span className="font-semibold">Total Transferencia:</span> {formatCurrency(totalTransfer)}
+          </p>
+          <p>
+            <span className="font-semibold">Total QR:</span> {formatCurrency(totalQR)}
+          </p>
+          <p>
+            <span className="font-semibold">Total tarjeta:</span> {formatCurrency(totalCard)}
+          </p>
+          <hr className="border-gray-300 dark:border-gray-600" />
+          <p className="text-lg font-bold">Total: {formatCurrency(totalSold)}</p>
+          <hr className="border-gray-300 dark:border-gray-600" />
+          <p>Efectivo esperado: {formatCurrency(result.expectedCash)}</p>
+          <p>Monto contado: {formatCurrency(result.session.finalAmount)}</p>
+          <p className={Number(result.difference) === 0 ? 'text-green-500' : 'text-red-500'}>
+            Diferencia: {formatCurrency(result.difference)}
+          </p>
+        </div>
       </div>
-      <button className="btn-secondary mt-3 w-full" onClick={onClose}>
-        Cerrar resumen
-      </button>
+      <div className="mt-3 flex flex-wrap gap-2 print:hidden">
+        <button className="btn-secondary flex-1" onClick={onClose}>
+          Cerrar resumen
+        </button>
+        <button className="btn-secondary flex-1" onClick={handlePrint}>
+          🖨 Imprimir
+        </button>
+        <button className="btn-primary flex-1" onClick={handleShareOrDownload} disabled={working}>
+          {working ? 'Generando...' : '📤 Compartir / Descargar imagen'}
+        </button>
+      </div>
     </div>
   );
 }

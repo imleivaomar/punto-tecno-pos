@@ -1,11 +1,14 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 
+export type RoleName = 'ADMIN' | 'CASHIER' | 'VENDEDOR' | 'REPOSITOR';
+
 export interface AuthUser {
   id: string;
   username: string;
   name: string;
-  role: 'ADMIN' | 'CASHIER';
+  role: RoleName; // rol activo de la sesión
+  roles: RoleName[]; // todos los roles asignados al usuario
   branchId: string;
   branchName: string;
 }
@@ -35,7 +38,7 @@ export function authenticate(req: Request, res: Response, next: NextFunction) {
   }
 }
 
-export function requireRole(...roles: Array<'ADMIN' | 'CASHIER'>) {
+export function requireRole(...roles: Array<RoleName>) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) {
       return res.status(401).json({ error: 'No autorizado' });

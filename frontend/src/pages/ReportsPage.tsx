@@ -1,6 +1,8 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { formatCurrency } from '../utils/format';
+import { Branch } from '../types';
 
 const PAYMENT_LABELS: Record<string, string> = {
   CASH: 'Efectivo',
@@ -14,9 +16,11 @@ const PAYMENT_LABELS: Record<string, string> = {
 };
 
 export default function ReportsPage() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, user } = useAuth();
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [branchId, setBranchId] = useState(user?.branchId || '');
   const [salesByDay, setSalesByDay] = useState<any[]>([]);
   const [salesByMonth, setSalesByMonth] = useState<any[]>([]);
   const [topProducts, setTopProducts] = useState<any[]>([]);
@@ -24,10 +28,17 @@ export default function ReportsPage() {
   const [customersDebt, setCustomersDebt] = useState<any[]>([]);
   const [profit, setProfit] = useState<any>(null);
 
+  useEffect(() => {
+    if (isAdmin) {
+      api.get('/branches').then((res) => setBranches(res.data));
+    }
+  }, [isAdmin]);
+
   function load() {
     const params: Record<string, string> = {};
     if (dateFrom) params.dateFrom = dateFrom;
     if (dateTo) params.dateTo = dateTo;
+    if (isAdmin && branchId) params.branchId = branchId;
 
     api.get('/reports/sales-by-day', { params }).then((res) => setSalesByDay(res.data));
     api.get('/reports/sales-by-month', { params }).then((res) => setSalesByMonth(res.data));
@@ -39,12 +50,13 @@ export default function ReportsPage() {
 
   useEffect(() => {
     load();
-  }, [dateFrom, dateTo]);
+  }, [dateFrom, dateTo, branchId]);
 
   function buildQuery() {
     const params = new URLSearchParams();
     if (dateFrom) params.set('dateFrom', dateFrom);
     if (dateTo) params.set('dateTo', dateTo);
+    if (isAdmin && branchId) params.set('branchId', branchId);
     return params.toString();
   }
 
@@ -67,6 +79,18 @@ export default function ReportsPage() {
           <label className="label">Hasta</label>
           <input className="input" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
         </div>
+        {isAdmin && (
+          <div>
+            <label className="label">Sucursal</label>
+            <select className="input" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <a className="btn-secondary" href={`/api/reports/export/sales.xlsx?${buildQuery()}`} target="_blank" rel="noreferrer">
           📊 Exportar Excel
         </a>
@@ -77,9 +101,9 @@ export default function ReportsPage() {
 
       {profit && (
         <div className="card grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <Stat label="Ingresos" value={`$${Number(profit.revenue).toFixed(2)}`} />
-          <Stat label="Costos" value={`$${Number(profit.cost).toFixed(2)}`} />
-          <Stat label="Ganancia estimada" value={`$${Number(profit.profit).toFixed(2)}`} highlight />
+          <Stat label="Ingresos" value={formatCurrency(profit.revenue)} />
+          <Stat label="Costos" value={formatCurrency(profit.cost)} />
+          <Stat label="Ganancia estimada" value={formatCurrency(profit.profit)} highlight />
         </div>
       )}
 
@@ -90,7 +114,7 @@ export default function ReportsPage() {
             rows={salesByDay}
             columns={[
               { key: 'date', label: 'Fecha' },
-              { key: 'total', label: 'Total', format: (v) => `$${Number(v).toFixed(2)}` },
+              { key: 'total', label: 'Total', format: (v) => formatCurrency(v) },
             ]}
             actions={
               isAdmin
@@ -110,7 +134,7 @@ export default function ReportsPage() {
             rows={salesByMonth}
             columns={[
               { key: 'month', label: 'Mes' },
-              { key: 'total', label: 'Total', format: (v) => `$${Number(v).toFixed(2)}` },
+              { key: 'total', label: 'Total', format: (v) => formatCurrency(v) },
             ]}
           />
         </div>
@@ -122,7 +146,7 @@ export default function ReportsPage() {
             columns={[
               { key: 'description', label: 'Producto' },
               { key: 'quantity', label: 'Cantidad' },
-              { key: 'total', label: 'Total', format: (v) => `$${Number(v).toFixed(2)}` },
+              { key: 'total', label: 'Total', format: (v) => formatCurrency(v) },
             ]}
           />
         </div>
@@ -134,7 +158,7 @@ export default function ReportsPage() {
             columns={[
               { key: 'method', label: 'Método', format: (v) => PAYMENT_LABELS[v] || v },
               { key: 'count', label: 'Cantidad' },
-              { key: 'total', label: 'Total', format: (v) => `$${Number(v).toFixed(2)}` },
+              { key: 'total', label: 'Total', format: (v) => formatCurrency(v) },
             ]}
           />
         </div>
@@ -146,7 +170,7 @@ export default function ReportsPage() {
             columns={[
               { key: 'name', label: 'Cliente' },
               { key: 'phone', label: 'Teléfono', format: (v) => v || '-' },
-              { key: 'balance', label: 'Saldo', format: (v) => `$${Number(v).toFixed(2)}` },
+              { key: 'balance', label: 'Saldo', format: (v) => formatCurrency(v) },
             ]}
           />
         </div>

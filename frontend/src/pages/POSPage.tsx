@@ -2,10 +2,15 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { CartItem, Product } from '../types';
+import { useAuth } from '../context/AuthContext';
 import UnregisteredItemModal from '../components/pos/UnregisteredItemModal';
 import PaymentModal, { PaymentResult } from '../components/pos/PaymentModal';
+import WarrantyTicketModal from '../components/pos/WarrantyTicketModal';
+import CurrencyInput from '../components/CurrencyInput';
+import { formatCurrency } from '../utils/format';
 
 export default function POSPage() {
+  const { isVendedor } = useAuth();
   const [search, setSearch] = useState('');
   const [results, setResults] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -15,6 +20,14 @@ export default function POSPage() {
   const [showPayment, setShowPayment] = useState(false);
   const [cashSessionId, setCashSessionId] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState('');
+  const [warranty, setWarranty] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [warrantyTicket, setWarrantyTicket] = useState<{
+    saleId: string;
+    date: string;
+    expiresAt?: string | null;
+    items: { key: string; description: string; quantity: number }[];
+  } | null>(null);
 
   useEffect(() => {
     api.get('/cash/current').then((res) => setCashSessionId(res.data?.id || null));
@@ -81,6 +94,7 @@ export default function POSPage() {
     setCart([]);
     setDiscount('0');
     setObservations('');
+    setWarranty(false);
   }
 
   const subtotal = cart.reduce((acc, i) => acc + i.quantity * i.unitPrice, 0);
@@ -88,15 +102,17 @@ export default function POSPage() {
   const total = Math.max(subtotal - discountValue, 0);
 
   async function handleConfirmPayment(payment: PaymentResult) {
+    const items = cart.map((i) => ({
+      productId: i.productId,
+      description: i.description,
+      quantity: i.quantity,
+      unitPrice: i.unitPrice,
+      isUnregistered: i.isUnregistered,
+    }));
+
     const { data } = await api.post('/sales', {
       customerId: payment.customerId,
-      items: cart.map((i) => ({
-        productId: i.productId,
-        description: i.description,
-        quantity: i.quantity,
-        unitPrice: i.unitPrice,
-        isUnregistered: i.isUnregistered,
-      })),
+      items,
       discount: discountValue,
       observations: observations || null,
       paymentMethod: payment.paymentMethod,
@@ -104,12 +120,49 @@ export default function POSPage() {
       installments: payment.installments,
       amountReceived: payment.amountReceived,
       cashSessionId,
+      warranty: payment.warranty,
     });
 
     setShowPayment(false);
+
+    if (data.warrantyConfirmed) {
+      setWarrantyTicket({
+        saleId: data.id,
+        date: data.date,
+        expiresAt: data.warrantyExpiresAt,
+        items: cart.map((i) => ({ key: i.key, description: i.description, quantity: i.quantity })),
+      });
+    }
+
     clearCart();
-    setSuccessMsg(`Venta registrada correctamente. Total: $${Number(data.total).toFixed(2)}`);
+    setSuccessMsg(`Venta registrada correctamente. Total: ${formatCurrency(data.total)}`);
     setTimeout(() => setSuccessMsg(''), 4000);
+  }
+
+  async function handleSendToCashier() {
+    setSending(true);
+    try {
+      const items = cart.map((i) => ({
+        productId: i.productId,
+        description: i.description,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+        isUnregistered: i.isUnregistered,
+      }));
+
+      await api.post('/sales', {
+        items,
+        observations: observations || null,
+        warranty,
+        cashSessionId,
+      });
+
+      clearCart();
+      setSuccessMsg('Venta enviada a caja correctamente.');
+      setTimeout(() => setSuccessMsg(''), 4000);
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
@@ -149,7 +202,7 @@ export default function POSPage() {
                 <span className="text-sm text-gray-500">
                   Cód: {p.code} {p.brand ? `· ${p.brand}` : ''} · Stock: {p.stock}
                 </span>
-                <span className="text-lg font-bold text-brand-600">${Number(p.salePrice).toFixed(2)}</span>
+                <span className="text-lg font-bold text-brand-600">{formatCurrency(p.salePrice)}</span>
                 {p.stock <= 0 && <span className="text-sm text-red-500">Sin stock</span>}
               </div>
             </button>
@@ -183,7 +236,7 @@ export default function POSPage() {
                     {item.description} {item.isUnregistered && <span className="text-xs text-orange-500">(sin registrar)</span>}
                   </p>
                   <p className="text-sm text-gray-500">
-                    ${item.unitPrice.toFixed(2)} c/u · Subtotal: ${(item.unitPrice * item.quantity).toFixed(2)}
+                    {formatCurrency(item.unitPrice)} c/u · Subtotal: {formatCurrency(item.unitPrice * item.quantity)}
                   </p>
                 </div>
                 <div className="flex items-center gap-1">
@@ -227,33 +280,41 @@ export default function POSPage() {
         <div className="space-y-2">
           <div className="flex justify-between text-lg">
             <span>Subtotal</span>
-            <span>${subtotal.toFixed(2)}</span>
+            <span>{formatCurrency(subtotal)}</span>
           </div>
-          <div>
-            <label className="label">Descuento</label>
-            <input
-              className="input"
-              type="number"
-              min="0"
-              step="0.01"
-              value={discount}
-              onChange={(e) => setDiscount(e.target.value)}
-            />
-          </div>
+          {!isVendedor && (
+            <div>
+              <label className="label">Descuento</label>
+              <input
+                className="input"
+                type="number"
+                min="0"
+                step="0.01"
+                value={discount}
+                onChange={(e) => setDiscount(e.target.value)}
+              />
+            </div>
+          )}
           <div className="flex justify-between border-t border-gray-200 pt-2 text-2xl font-bold dark:border-gray-700">
             <span>Total</span>
-            <span>${total.toFixed(2)}</span>
+            <span>{formatCurrency(isVendedor ? subtotal : total)}</span>
           </div>
+          <label className="flex items-center gap-2 rounded-lg border border-gray-200 p-2 dark:border-gray-700">
+            <input type="checkbox" checked={warranty} onChange={(e) => setWarranty(e.target.checked)} />
+            🛡 Solicitar garantía (7 días)
+          </label>
         </div>
 
         <div className="mt-auto flex flex-col gap-3 pt-4">
-          <button
-            className="btn-success btn-lg"
-            disabled={cart.length === 0}
-            onClick={() => setShowPayment(true)}
-          >
-            💰 Cobrar
-          </button>
+          {isVendedor ? (
+            <button className="btn-success btn-lg" disabled={cart.length === 0 || sending} onClick={handleSendToCashier}>
+              {sending ? 'Enviando...' : '📤 Enviar a caja'}
+            </button>
+          ) : (
+            <button className="btn-success btn-lg" disabled={cart.length === 0} onClick={() => setShowPayment(true)}>
+              💰 Cobrar
+            </button>
+          )}
           <button className="btn-secondary btn-lg" onClick={clearCart} disabled={cart.length === 0}>
             🗑 Limpiar carrito
           </button>
@@ -268,7 +329,17 @@ export default function POSPage() {
       )}
 
       {showPayment && (
-        <PaymentModal total={total} onClose={() => setShowPayment(false)} onConfirm={handleConfirmPayment} />
+        <PaymentModal total={total} initialWarranty={warranty} onClose={() => setShowPayment(false)} onConfirm={handleConfirmPayment} />
+      )}
+
+      {warrantyTicket && (
+        <WarrantyTicketModal
+          saleId={warrantyTicket.saleId}
+          date={warrantyTicket.date}
+          expiresAt={warrantyTicket.expiresAt}
+          items={warrantyTicket.items}
+          onClose={() => setWarrantyTicket(null)}
+        />
       )}
     </div>
   );

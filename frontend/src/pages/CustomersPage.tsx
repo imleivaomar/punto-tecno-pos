@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { Customer } from '../types';
 import { useAuth } from '../context/AuthContext';
+import { formatCurrency } from '../utils/format';
 
 const emptyForm = { id: '', name: '', phone: '', address: '', notes: '' };
 
@@ -101,7 +102,7 @@ export default function CustomersPage() {
                 <td className="p-2">{c.phone || '-'}</td>
                 <td className="p-2">{c.address || '-'}</td>
                 <td className="p-2">
-                  <span className={Number(c.balance) > 0 ? 'font-bold text-red-500' : ''}>${Number(c.balance).toFixed(2)}</span>
+                  <span className={Number(c.balance) > 0 ? 'font-bold text-red-500' : ''}>{formatCurrency(c.balance)}</span>
                 </td>
                 <td className="p-2 space-x-2">
                   <button className="btn-secondary px-3 py-1" onClick={() => openDetail(c)}>
@@ -162,7 +163,7 @@ export default function CustomersPage() {
           <div className="card w-full max-w-lg max-h-[90vh] overflow-y-auto">
             <h2 className="mb-1 text-xl font-bold">{selected.name}</h2>
             <p className="mb-4 text-lg">
-              Saldo actual: <span className={Number(selected.balance) > 0 ? 'font-bold text-red-500' : 'font-bold text-green-500'}>${Number(selected.balance).toFixed(2)}</span>
+              Saldo actual: <span className={Number(selected.balance) > 0 ? 'font-bold text-red-500' : 'font-bold text-green-500'}>{formatCurrency(selected.balance)}</span>
             </p>
 
             <form onSubmit={handlePayment} className="mb-4 flex gap-2">
@@ -190,9 +191,10 @@ export default function CustomersPage() {
                   </div>
                   <div className="text-right">
                     <p className={m.type === 'PAYMENT' ? 'text-green-500' : 'text-red-500'}>
-                      {m.type === 'PAYMENT' ? '-' : '+'}${Math.abs(Number(m.amount)).toFixed(2)}
+                      {m.type === 'PAYMENT' ? '-' : '+'}
+                      {formatCurrency(Math.abs(Number(m.amount)))}
                     </p>
-                    <p className="text-gray-500">Saldo: ${Number(m.balanceAfter).toFixed(2)}</p>
+                    <p className="text-gray-500">Saldo: {formatCurrency(m.balanceAfter)}</p>
                   </div>
                 </div>
               ))}

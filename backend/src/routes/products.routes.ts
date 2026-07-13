@@ -126,6 +126,32 @@ async function createStocksForProduct(productId: string, stocks?: z.infer<typeof
   });
 }
 
+const addStockSchema = z.object({
+  amount: z.number().int(),
+});
+
+// Suma (o resta) stock de un producto en la sucursal del usuario actual
+router.post(
+  '/:id/stock',
+  requireRole('ADMIN', 'REPOSITOR'),
+  asyncHandler(async (req, res) => {
+    const { amount } = addStockSchema.parse(req.body);
+    const branchId = req.user!.branchId;
+
+    const product = await prisma.product.findUnique({ where: { id: req.params.id } });
+    if (!product) return res.status(404).json({ error: 'Producto no encontrado' });
+
+    await prisma.productStock.upsert({
+      where: { productId_branchId: { productId: req.params.id, branchId } },
+      update: { stock: { increment: amount } },
+      create: { productId: req.params.id, branchId, stock: Math.max(amount, 0), minStock: 5 },
+    });
+
+    const full = await prisma.product.findUnique({ where: { id: req.params.id }, include: { category: true, ...stocksInclude } });
+    res.json(withBranchStock(full!, branchId));
+  })
+);
+
 router.post(
   '/',
   requireRole('ADMIN'),

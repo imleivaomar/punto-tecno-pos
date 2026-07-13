@@ -3,6 +3,7 @@ import { api } from '../../api/client';
 import { CardType, Customer, PaymentMethod } from '../../types';
 import { CARD_TYPE_LABELS, getCardSurchargePercent, INSTALLMENT_OPTIONS } from '../../utils/cardSurcharge';
 import CurrencyInput from '../CurrencyInput';
+import { formatCurrency } from '../../utils/format';
 
 export interface PaymentResult {
   paymentMethod: PaymentMethod;
@@ -10,10 +11,12 @@ export interface PaymentResult {
   installments?: number | null;
   amountReceived?: number | null;
   customerId?: string | null;
+  warranty?: boolean;
 }
 
 interface Props {
   total: number; // subtotal - descuento (sin recargo)
+  initialWarranty?: boolean;
   onClose: () => void;
   onConfirm: (result: PaymentResult) => Promise<void>;
 }
@@ -26,7 +29,7 @@ const METHODS: { value: PaymentMethod; label: string; icon: string }[] = [
   { value: 'CARD', label: 'Tarjeta', icon: '💳' },
 ];
 
-export default function PaymentModal({ total, onClose, onConfirm }: Props) {
+export default function PaymentModal({ total, initialWarranty, onClose, onConfirm }: Props) {
   const [method, setMethod] = useState<PaymentMethod>('CASH');
   const [cardType, setCardType] = useState<CardType>('BANCARIZADA');
   const [installments, setInstallments] = useState(1);
@@ -34,6 +37,7 @@ export default function PaymentModal({ total, onClose, onConfirm }: Props) {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [customerSearch, setCustomerSearch] = useState('');
   const [customerId, setCustomerId] = useState<string | null>(null);
+  const [warranty, setWarranty] = useState(initialWarranty || false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -69,6 +73,7 @@ export default function PaymentModal({ total, onClose, onConfirm }: Props) {
         installments: method === 'CARD' ? installments : null,
         amountReceived: method === 'CASH' ? received : null,
         customerId: method === 'ACCOUNT' ? customerId : null,
+        warranty,
       });
     } catch (err: any) {
       setError(err.response?.data?.error || 'Error al registrar la venta');
@@ -148,7 +153,7 @@ export default function PaymentModal({ total, onClose, onConfirm }: Props) {
                   }`}
                   onClick={() => setCustomerId(c.id)}
                 >
-                  {c.name} {c.balance > 0 && <span className="text-red-500">(debe ${c.balance.toFixed(2)})</span>}
+                  {c.name} {c.balance > 0 && <span className="text-red-500">(debe {formatCurrency(c.balance)})</span>}
                 </button>
               ))}
               {customers.length === 0 && <p className="p-2 text-sm text-gray-500">Sin resultados</p>}
@@ -168,7 +173,7 @@ export default function PaymentModal({ total, onClose, onConfirm }: Props) {
             />
             {received > 0 && (
               <p className="mt-2 text-lg">
-                Vuelto: <span className="font-bold text-green-500">${Math.max(change, 0).toFixed(2)}</span>
+                Vuelto: <span className="font-bold text-green-500">{formatCurrency(Math.max(change, 0))}</span>
               </p>
             )}
           </div>
@@ -177,19 +182,24 @@ export default function PaymentModal({ total, onClose, onConfirm }: Props) {
         <div className="mb-4 space-y-1 rounded-lg bg-gray-100 p-3 dark:bg-gray-700">
           <div className="flex justify-between">
             <span>Subtotal</span>
-            <span>${total.toFixed(2)}</span>
+            <span>{formatCurrency(total)}</span>
           </div>
           {surchargeAmount > 0 && (
             <div className="flex justify-between text-orange-500">
               <span>Recargo ({surchargePercent}%)</span>
-              <span>+${surchargeAmount.toFixed(2)}</span>
+              <span>+{formatCurrency(surchargeAmount)}</span>
             </div>
           )}
           <div className="flex justify-between text-xl font-bold">
             <span>Total</span>
-            <span>${finalTotal.toFixed(2)}</span>
+            <span>{formatCurrency(finalTotal)}</span>
           </div>
         </div>
+
+        <label className="mb-4 flex items-center gap-2 rounded-lg border border-gray-200 p-2 dark:border-gray-700">
+          <input type="checkbox" checked={warranty} onChange={(e) => setWarranty(e.target.checked)} />
+          🛡 Confirmar garantía (7 días)
+        </label>
 
         {error && <p className="mb-3 text-sm text-red-500">{error}</p>}
 

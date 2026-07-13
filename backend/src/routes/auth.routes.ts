@@ -13,6 +13,7 @@ const loginSchema = z.object({
   username: z.string().min(1),
   password: z.string().min(1),
   branchId: z.string().min(1),
+  role: z.enum(['ADMIN', 'CASHIER', 'VENDEDOR', 'REPOSITOR']).optional(),
 });
 
 // Lista pública de sucursales para la pantalla de selección de sucursal en el login.
@@ -30,7 +31,7 @@ router.get(
   asyncHandler(async (_req, res) => {
     const users = await prisma.user.findMany({
       where: { active: true },
-      select: { id: true, username: true, name: true, role: true },
+      select: { id: true, username: true, name: true, roles: true },
       orderBy: { name: 'asc' },
     });
     res.json(users);
@@ -40,7 +41,7 @@ router.get(
 router.post(
   '/login',
   asyncHandler(async (req, res) => {
-    const { username, password, branchId } = loginSchema.parse(req.body);
+    const { username, password, branchId, role } = loginSchema.parse(req.body);
 
     const branch = await prisma.branch.findUnique({ where: { id: branchId } });
     if (!branch) {
@@ -57,11 +58,27 @@ router.post(
       throw new HttpError(401, 'Usuario o contraseña incorrectos');
     }
 
+    if (user.roles.length === 0) {
+      throw new HttpError(403, 'El usuario no tiene roles asignados');
+    }
+
+    let activeRole = role;
+    if (!activeRole) {
+      if (user.roles.length > 1) {
+        throw new HttpError(400, 'Debe seleccionar un rol para iniciar sesión');
+      }
+      activeRole = user.roles[0];
+    }
+    if (!user.roles.includes(activeRole)) {
+      throw new HttpError(403, 'El usuario no tiene asignado ese rol');
+    }
+
     const payload = {
       id: user.id,
       username: user.username,
       name: user.name,
-      role: user.role,
+      role: activeRole,
+      roles: user.roles,
       branchId: branch.id,
       branchName: branch.name,
     };

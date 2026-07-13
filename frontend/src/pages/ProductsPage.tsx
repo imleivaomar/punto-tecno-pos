@@ -2,6 +2,7 @@ import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { Branch, Category, Product } from '../types';
 import CurrencyInput from '../components/CurrencyInput';
+import { formatCurrency } from '../utils/format';
 
 const emptyForm = {
   id: '',
@@ -282,8 +283,8 @@ export default function ProductsPage() {
                 <td className="p-2">{p.name}</td>
                 <td className="p-2">{p.brand || '-'}</td>
                 <td className="p-2">{p.category?.name || '-'}</td>
-                <td className="p-2">${Number(p.costPrice).toFixed(2)}</td>
-                <td className="p-2">${Number(p.salePrice).toFixed(2)}</td>
+                <td className="p-2">{formatCurrency(p.costPrice)}</td>
+                <td className="p-2">{formatCurrency(p.salePrice)}</td>
                 <td className="p-2">
                   <span className={p.stock <= p.minStock ? 'text-red-500 font-bold' : ''}>{p.stock}</span>
                 </td>
